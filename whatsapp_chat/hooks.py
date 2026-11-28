@@ -10,7 +10,10 @@ app_version = "0.0.2"
 doc_events = {
     "Lead": {
         "on_update": "whatsapp_chat.api.handle_lead_update"
-    }
+    },
+    "Whatsapp Broadcast Queue": {
+        "before_validate": "whatsapp_chat.broadcast_queue.fill_template_variable_rows"
+    },
 }
 
 # Scheduled Tasks

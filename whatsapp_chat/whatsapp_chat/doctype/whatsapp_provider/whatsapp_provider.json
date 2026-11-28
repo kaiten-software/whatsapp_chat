@@ -25,7 +25,7 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Provider Type",
-   "options": "Twilio\nWebhook",
+   "options": "Twilio\nKaiten CRM",
    "reqd": 1
   },
   {

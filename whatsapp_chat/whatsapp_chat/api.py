@@ -7,8 +7,11 @@ from frappe import _
 
 from whatsapp_chat.providers import (
     ProviderError,
+    TemplateVariableError,
     get_adapter,
+    placeholder_names,
     resolve_provider,
+    resolve_variables,
     send_template as provider_send_template,
     send_text,
 )
@@ -129,6 +132,36 @@ def _normalize_media_url(value):
 
     # Otherwise treat as filename only
     return _build_public_file_url(_normalize_media_filename(raw))
+
+
+def _chat_template_variables(template, supplied):
+    """Values for every placeholder in this chat template, keyed by snake_case name."""
+    content = template.body or ""
+    names = placeholder_names(content)
+    supplied = supplied or {}
+    if any(name.isdigit() for name in names):
+        variables = {}
+        missing = []
+        for name in names:
+            value = str(supplied.get(name) or "").strip()
+            if not value:
+                missing.append(name)
+            else:
+                variables[name] = value
+        if missing:
+            frappe.throw(
+                _("No value for template variable(s): {0}").format(", ".join(missing))
+            )
+        return variables
+    defaults = {}
+    media = str(template.get("media_url") or "").strip()
+    if media:
+        defaults["image"] = media
+    try:
+        variables, _unused = resolve_variables(content, supplied, defaults=defaults)
+    except TemplateVariableError as exc:
+        frappe.throw(str(exc))
+    return dict(variables)
 
 
 def _render_template_body(template_text, variables):
@@ -473,20 +506,11 @@ def send_template(lead, template_name, variables=None):
     if variables:
         vars_dict = json.loads(variables) if isinstance(variables, str) else variables
 
-    # Chat templates take two named variables: name, image
-    lead_first_name = ((lead_doc.lead_name or "").strip().split(" ")[0] or "").strip()
-    name_value = str(vars_dict.get("name") or lead_first_name or "").strip()
-    image_value = str(vars_dict.get("image") or template.get("media_url") or "").strip()
-
-    # Keep named vars for local rendering
-    if name_value:
-        vars_dict["name"] = name_value
-    if image_value:
-        vars_dict["image"] = image_value
-
-    # Build normalized media values
+    chat_vars = _chat_template_variables(template, vars_dict)
+    image_value = str(chat_vars.get("image") or template.get("media_url") or "").strip()
     image_name = _normalize_media_filename(image_value)
-    image_url = _normalize_media_url(image_value)
+    if chat_vars.get("image"):
+        chat_vars["image"] = _normalize_media_url(chat_vars["image"]) or chat_vars["image"]
 
     # Same call whichever provider is selected for this lead's company.
     company = lead_doc.get("company")
@@ -494,12 +518,6 @@ def send_template(lead, template_name, variables=None):
     try:
         adapter = get_adapter(resolve_provider(company).provider_type)
         if adapter.template_id(template):
-            # Variables go by name, identically for every provider. Media travels in `image`.
-            chat_vars = {}
-            if name_value:
-                chat_vars["name"] = name_value
-            if image_url:
-                chat_vars["image"] = image_url
             sent_msg = provider_send_template(
                 to=mobile_no,
                 template=template,
@@ -513,7 +531,7 @@ def send_template(lead, template_name, variables=None):
             # This provider has no template id for it: send the rendered body as a normal message.
             sent_msg = send_text(
                 to=mobile_no,
-                text=_render_template_body(template.body or template.template_name, vars_dict),
+                text=_render_template_body(template.body or template.template_name, chat_vars),
                 company=company,
                 client_reference=lead,
                 sent_by_name=sent_by_name,
@@ -522,8 +540,8 @@ def send_template(lead, template_name, variables=None):
         frappe.throw(_("Failed to send template message: {0}").format(str(e)))
 
     # Prepare what appears in chat log
-    rendered_text = _render_template_body(template.body or template.template_name, vars_dict)
-    rendered_media_url = _render_template_body(template.get("media_url") or "", vars_dict).strip()
+    rendered_text = _render_template_body(template.body or template.template_name, chat_vars)
+    rendered_media_url = _render_template_body(template.get("media_url") or "", chat_vars).strip()
     normalized_media_url = _normalize_media_url(rendered_media_url)
     extracted_media_url = _extract_media_url(rendered_text)
     attachment_url = normalized_media_url or extracted_media_url or (_build_public_file_url(image_name) if image_name else "")

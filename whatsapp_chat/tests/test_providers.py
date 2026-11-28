@@ -168,6 +168,13 @@ class TestKaitenCRMAdapter(unittest.TestCase):
 		self.assertEqual(kwargs["headers"]["Idempotency-Key"], "usu8thcsq1")
 		self.assertEqual((result.sid, result.status, result.provider_type), ("wamid.1", "sent", "Kaiten CRM"))
 
+	def test_only_the_sent_message_id_is_used_never_a_nested_reply_id(self):
+		ack = {"reply": {"reply_to_message_id": "wamid.HBgMOTE5ODc2NTQzMjEw", "sent_by": {"type": "bot"}}}
+		with mock.patch.object(base_module.requests, "post", return_value=FakeResponse(200, ack)):
+			result = self.adapter().send(CRM_CONFIG, message())
+		self.assertIsNone(result.sid)
+		self.assertEqual(result.template_id, "k_67102190560622")
+
 	def test_text_request(self):
 		with mock.patch.object(base_module.requests, "post", return_value=FakeResponse(200, {"sid": "w2"})) as post:
 			self.adapter().send(CRM_CONFIG, message(kind="text", text="hi", sent_by_type="agent", sent_by_name="Asha"))

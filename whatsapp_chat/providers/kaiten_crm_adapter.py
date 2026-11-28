@@ -59,6 +59,7 @@ class KaitenCRMAdapter(HttpJsonAdapter):
 			to=message.to,
 			from_=sender,
 			provider_type=self.provider_type,
+			template_id=message.template_id,
 			date_created=frappe.utils.now(),
 			provider_response=body,
 		)

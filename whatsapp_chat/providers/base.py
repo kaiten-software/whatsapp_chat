@@ -37,6 +37,7 @@ class SendResult:
 	provider_type: str
 	date_created: str = ""
 	provider_response: dict = None
+	template_id: str = ""
 
 
 @dataclass

@@ -105,6 +105,7 @@ class TwilioAdapter(ProviderAdapter):
 			to=message.to,
 			from_=sender,
 			provider_type=self.provider_type,
+			template_id=message.template_id,
 			date_created=str(getattr(sent, "date_created", "") or frappe.utils.now()),
 			provider_response={"sid": sent.sid, "status": getattr(sent, "status", None)},
 		)

@@ -17,6 +17,14 @@ frappe.ui.form.on("Whatsapp Broadcast Queue", {
 			"description",
 			"Choosing a Message Template loads its variable names in snake case, for example customer_name. Those names are sent to the CRM. Fill in the values."
 		);
+		frappe.call({
+			method: "whatsapp_chat.broadcast_queue.get_selected_provider_name",
+			callback(r) {
+				const provider = (r.message || "").trim() || "Provider";
+				frm.set_df_property("twilio_message_sid", "label", provider + " Message SID");
+				frm.set_df_property("twilio_response", "label", provider + " Response");
+			},
+		});
 	},
 
 	// Choosing a template lists the variables it needs, so only the values are left to fill in.

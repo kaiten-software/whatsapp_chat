@@ -83,7 +83,7 @@
   {
    "fieldname": "twilio_message_sid",
    "fieldtype": "Data",
-   "label": "Twilio Message SID",
+   "label": "Message SID",
    "read_only": 1
   },
   {
@@ -96,7 +96,7 @@
   {
    "fieldname": "twilio_response",
    "fieldtype": "Code",
-   "label": "Twilio Response",
+   "label": "Provider Response",
    "options": "JSON",
    "read_only": 1
   },

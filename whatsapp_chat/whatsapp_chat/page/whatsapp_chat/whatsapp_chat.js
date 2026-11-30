@@ -994,11 +994,87 @@ class WhatsAppChat {
 
     /* ─────────────────── Template Dialog ──────────────────────── */
 
+    _snake_name(label) {
+        return String(label || "")
+            .trim()
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "_")
+            .replace(/^_|_$/g, "");
+    }
+
+    _template_variable_names(body) {
+        const names = [];
+        const pattern = /\{\{\s*([^}]+?)\s*\}\}|\[([^\]]+)\]/g;
+        let match;
+        while ((match = pattern.exec(body || ""))) {
+            const name = this._snake_name(match[1] != null ? match[1] : match[2]);
+            if (name && names.indexOf(name) === -1) {
+                names.push(name);
+            }
+        }
+        return names;
+    }
+
+    _template_customer_name(lead) {
+        let raw = String((lead && lead.lead_name) || "")
+            .trim()
+            .replace(/\s+\.$/, "")
+            .trim();
+        const parts = raw.split(/\s+/).filter(Boolean);
+        if (parts.length > 1 && /^(mr|mrs|ms|miss|dr)\.?$/i.test(parts[0])) {
+            raw = parts.slice(1).join(" ").replace(/\.$/, "").trim();
+        }
+        return raw;
+    }
+
+    _render_template_variable_fields(dialog, names, defaults, on_input) {
+        const wrap = dialog.fields_dict.variable_inputs.$wrapper.empty();
+        if (!names.length) {
+            wrap.html('<div class="text-muted">This template has no variables.</div>');
+            return;
+        }
+        names.forEach((name) => {
+            const row = $(`
+                <div class="form-group">
+                    <label class="control-label"></label>
+                    <input type="text" class="form-control wa-tpl-var">
+                </div>
+            `);
+            row.find("label").text("{{" + name + "}}");
+            row.find("input")
+                .attr("data-var", name)
+                .val((defaults && defaults[name]) || "");
+            wrap.append(row);
+        });
+        wrap.find(".wa-tpl-var").on("input", () => {
+            if (on_input) on_input();
+        });
+    }
+
+    _collect_template_variables(dialog) {
+        const values = {};
+        dialog.fields_dict.variable_inputs.$wrapper.find(".wa-tpl-var").each(function () {
+            values[$(this).attr("data-var")] = $(this).val() || "";
+        });
+        return values;
+    }
+
+    _apply_template_variables(body, values) {
+        return String(body || "").replace(
+            /\{\{\s*([^}]+?)\s*\}\}|\[([^\]]+)\]/g,
+            (full, curly, bracket) => {
+                const name = this._snake_name(curly != null ? curly : bracket);
+                const value = values[name];
+                return value ? value : full;
+            }
+        );
+    }
+
     show_template_dialog() {
         if (!this.current_lead) return;
 
         const lead = this.leads.find((l) => l.name === this.current_lead) || {};
-        const first_name = ((lead.lead_name || "").trim().split(/\s+/)[0] || "").trim();
+        const customer_name = this._template_customer_name(lead);
 
         frappe.call({
             method: "whatsapp_chat.api.get_templates",
@@ -1043,10 +1119,8 @@ class WhatsAppChat {
                             depends_on: "eval:doc.template",
                         },
                         {
-                            fieldname: "var_name",
-                            fieldtype: "Data",
-                            label: "{{name}} — Name",
-                            default: first_name || lead.lead_name || "",
+                            fieldname: "variable_inputs",
+                            fieldtype: "HTML",
                         },
                     ],
                     primary_action_label: "Send Template",
@@ -1056,11 +1130,16 @@ class WhatsAppChat {
                         );
                         if (!selected) return;
 
-                        // Build variables from fields
-                        const vars = {};
-                        if (values.var_name) {
-                            vars["name"] = values.var_name;
-                            vars["1"] = values.var_name; // backward compatibility
+                        const vars = this._collect_template_variables(d);
+                        const missing = (d._variable_names || []).filter(
+                            (name) => !(vars[name] || "").trim()
+                        );
+                        if (missing.length) {
+                            frappe.msgprint(
+                                "Fill the template variable(s): " +
+                                missing.map((name) => "{{" + name + "}}").join(", ")
+                            );
+                            return;
                         }
 
                         d.hide();
@@ -1088,52 +1167,33 @@ class WhatsAppChat {
                     },
                 });
 
-                // Update preview when template is selected
-                const apply_template_vars = (body, name_val) => {
-                    let out = body || "";
-                    const esc_re = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-                    const pairs = {
-                        name: name_val,
-                        1: name_val,
-                    };
-                    for (const [k, v] of Object.entries(pairs)) {
-                        if (!v) continue;
-                        const pattern = new RegExp(`{{\\s*${esc_re(k)}\\s*}}`, "g");
-                        out = out.replace(pattern, v);
+                const refresh_preview = () => {
+                    const val = d.get_value("template");
+                    const t = templates.find((item) => item.template_name === val);
+                    if (!t) {
+                        d.set_value("preview", "");
+                        return;
                     }
-                    return out;
+                    d.set_value(
+                        "preview",
+                        this._apply_template_variables(
+                            t.body || "(No body preview)",
+                            this._collect_template_variables(d)
+                        )
+                    );
                 };
 
                 d.fields_dict.template.$input.on("change", () => {
                     const val = d.get_value("template");
-                    const t = templates.find(
-                        (t) => t.template_name === val
-                    );
-                    if (t) {
-                        const body = t.body || "(No body preview)";
-                        const v_name = d.get_value("var_name");
-                        const populated = apply_template_vars(body, v_name);
-                        d.set_value("preview", populated);
-                    } else {
-                        d.set_value("preview", "");
-                    }
+                    const t = templates.find((item) => item.template_name === val);
+                    const names = t ? this._template_variable_names(t.body) : [];
+                    d._variable_names = names;
+                    this._render_template_variable_fields(d, names, {
+                        name: customer_name,
+                        customer_name: customer_name,
+                    }, refresh_preview);
+                    refresh_preview();
                 });
-
-                // Also refresh preview when variables change
-                for (const f of ["var_name"]) {
-                    d.fields_dict[f].$input.on("input", () => {
-                        const val = d.get_value("template");
-                        const t = templates.find((t) => t.template_name === val);
-                        if (t) {
-                            const body = t.body || "";
-                            const v_name = d.get_value("var_name");
-                            const populated = apply_template_vars(body, v_name);
-                            d.set_value("preview", populated);
-                        } else {
-                            d.set_value("preview", "");
-                        }
-                    });
-                }
 
                 d.show();
             },

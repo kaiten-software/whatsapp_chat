@@ -1,0 +1,390 @@
+"""Tests for the provider layer. Run with `bench run-tests --app whatsapp_chat` or
+`python -m unittest whatsapp_chat.tests.test_providers` (frappe is stubbed when absent)."""
+
+import json
+import sys
+import types
+import unittest
+from unittest import mock
+
+try:  # pragma: no cover - real frappe on a bench
+	import frappe  # noqa: F401
+except ImportError:  # pragma: no cover - plain python
+	frappe = types.ModuleType("frappe")
+
+	class _ValidationError(Exception):
+		pass
+
+	frappe.ValidationError = _ValidationError
+	frappe.generate_hash = lambda length=10: "h" * length
+	frappe.log_error = lambda **kwargs: None
+	frappe.utils = types.SimpleNamespace(now=lambda: "2026-11-28 10:00:00")
+	frappe.get_single = lambda name: None
+	frappe.get_doc = lambda *a, **k: None
+	frappe.get_meta = lambda name: None
+	frappe.db = types.SimpleNamespace(get_value=lambda *a, **k: None, exists=lambda *a, **k: False)
+	frappe.whitelist = lambda *a, **k: (lambda fn: fn)
+	frappe.has_permission = lambda *a, **k: True
+	sys.modules["frappe"] = frappe
+	sys.modules["frappe.utils"] = frappe.utils
+
+from whatsapp_chat import providers as P  # noqa: E402
+from whatsapp_chat.providers import dispatch as dispatch_module  # noqa: E402
+from whatsapp_chat.providers import base as base_module  # noqa: E402
+
+OPPORTUNITY_CREATED = (
+	"Hi [Customer Name], great news!\n\nYour solar installation request has been assigned to our Solar "
+	"Advisor, [Sales Manager Name] ([Sales Manager Contact]). They will reach out to you shortly."
+)
+NAMED_CURLY = "Hi {{customer_name}}, thanks {{customer_name}}! Call {{sales_manager_name}}: {{contact_no}}."
+
+
+class TestVariables(unittest.TestCase):
+	def test_names_from_both_styles_in_order_without_repeats(self):
+		self.assertEqual(
+			P.placeholder_names(OPPORTUNITY_CREATED),
+			["customer_name", "sales_manager_name", "sales_manager_contact"],
+		)
+		self.assertEqual(
+			P.placeholder_names(NAMED_CURLY), ["customer_name", "sales_manager_name", "contact_no"]
+		)
+
+	def test_repeated_name_needs_one_value(self):
+		variables, unused = P.resolve_variables(
+			NAMED_CURLY, {"customer_name": "Ravi", "sales_manager_name": "Asha", "contact_no": "98"}
+		)
+		self.assertEqual(
+			dict(variables), {"customer_name": "Ravi", "sales_manager_name": "Asha", "contact_no": "98"}
+		)
+		self.assertEqual(unused, [])
+
+	def test_label_and_snake_case_are_the_same_name(self):
+		variables, _ = P.resolve_variables(
+			OPPORTUNITY_CREATED,
+			{"Customer Name": "A", "sales_manager_name": "B", "SALES_MANAGER_CONTACT": "C"},
+		)
+		self.assertEqual(list(variables.items()), [
+			("customer_name", "A"), ("sales_manager_name", "B"), ("sales_manager_contact", "C")
+		])
+
+	def test_wrong_names_are_rejected_not_matched_by_position(self):
+		with self.assertRaises(P.TemplateVariableError) as ctx:
+			P.resolve_variables(OPPORTUNITY_CREATED, {"a": "1", "b": "2", "c": "3"})
+		message = str(ctx.exception)
+		self.assertIn("customer_name", message)
+		self.assertIn("sales_manager_contact", message)
+
+	def test_missing_and_blank_values_are_listed(self):
+		with self.assertRaises(P.TemplateVariableError) as ctx:
+			P.resolve_variables(
+				OPPORTUNITY_CREATED, {"customer_name": "A", "sales_manager_name": "  "}
+			)
+		self.assertIn("sales_manager_name, sales_manager_contact", str(ctx.exception))
+
+	def test_extra_names_are_dropped_and_reported(self):
+		variables, unused = P.resolve_variables(
+			"Hi {{customer_name}}", {"customer_name": "A", "balance": "5"}
+		)
+		self.assertEqual(dict(variables), {"customer_name": "A"})
+		self.assertEqual(unused, ["balance"])
+
+	def test_defaults_fill_only_what_is_not_supplied(self):
+		content = "Hi {{customer_name}} from {{company_name}}"
+		variables, _ = P.resolve_variables(content, {"customer_name": "A"}, defaults={"company_name": "Acme"})
+		self.assertEqual(variables["company_name"], "Acme")
+		variables, _ = P.resolve_variables(
+			content, {"customer_name": "A", "company_name": "Mine"}, defaults={"company_name": "Acme"}
+		)
+		self.assertEqual(variables["company_name"], "Mine")
+
+	def test_numbered_placeholders_are_refused(self):
+		with self.assertRaises(P.TemplateVariableError):
+			P.resolve_variables("Hi {{1}}, ref {{2}}", {"1": "A", "2": "B"})
+
+
+class FakeResponse:
+	def __init__(self, status=200, body=None):
+		self.status_code = status
+		self._body = body
+		self.text = json.dumps(body) if body is not None else ""
+
+	def json(self):
+		if self._body is None:
+			raise ValueError("no json")
+		return self._body
+
+
+def template(**fields):
+	doc = types.SimpleNamespace(name="Opportunity Created", **fields)
+	doc.get = lambda key, default=None: getattr(doc, key, default)
+	return doc
+
+
+def message(**overrides):
+	data = dict(
+		to="919876543210",
+		kind="template",
+		template_name="Opportunity Created",
+		template_id="k_67102190560622",
+		variables={"customer_name": "MOHAMMAD", "sales_manager_name": "Udayveer", "sales_manager_contact": "7742480729"},
+		client_reference="CRM-OPP-2026-01059",
+		idempotency_key="usu8thcsq1",
+		sent_by_name="Opportunity Created",
+	)
+	data.update(overrides)
+	return P.OutboundMessage(**data)
+
+
+CRM_CONFIG = P.ProviderConfig(
+	name="CRM", provider_type="Kaiten CRM", url="https://crm.example.com/api/v1/whatsapp/messages", api_key="key123"
+)
+
+
+class TestKaitenCRMAdapter(unittest.TestCase):
+	def adapter(self):
+		return P.get_adapter("Kaiten CRM")
+
+	def test_template_request_has_names_and_headers(self):
+		with mock.patch.object(base_module.requests, "post", return_value=FakeResponse(200, {"sid": "wamid.1", "from": "+9199"})) as post:
+			result = self.adapter().send(CRM_CONFIG, message())
+		args, kwargs = post.call_args
+		self.assertEqual(args[0], CRM_CONFIG.url)
+		self.assertEqual(
+			kwargs["json"],
+			{
+				"to": "919876543210",
+				"client_reference": "CRM-OPP-2026-01059",
+				"sent_by": {"type": "bot", "name": "Opportunity Created"},
+				"type": "template",
+				"template_id": "k_67102190560622",
+				"variables": {
+					"customer_name": "MOHAMMAD",
+					"sales_manager_name": "Udayveer",
+					"sales_manager_contact": "7742480729",
+				},
+			},
+		)
+		self.assertEqual(kwargs["headers"]["Authorization"], "Bearer key123")
+		self.assertEqual(kwargs["headers"]["Idempotency-Key"], "usu8thcsq1")
+		self.assertEqual((result.sid, result.status, result.provider_type), ("wamid.1", "sent", "Kaiten CRM"))
+
+	def test_only_the_sent_message_id_is_used_never_a_nested_reply_id(self):
+		ack = {"reply": {"reply_to_message_id": "wamid.HBgMOTE5ODc2NTQzMjEw", "sent_by": {"type": "bot"}}}
+		with mock.patch.object(base_module.requests, "post", return_value=FakeResponse(200, ack)):
+			result = self.adapter().send(CRM_CONFIG, message())
+		self.assertIsNone(result.sid)
+		self.assertEqual(result.template_id, "k_67102190560622")
+
+	def test_text_request(self):
+		with mock.patch.object(base_module.requests, "post", return_value=FakeResponse(200, {"sid": "w2"})) as post:
+			self.adapter().send(CRM_CONFIG, message(kind="text", text="hi", sent_by_type="agent", sent_by_name="Asha"))
+		sent = post.call_args.kwargs["json"]
+		self.assertEqual((sent["type"], sent["text"], sent["sent_by"]["type"]), ("text", "hi", "agent"))
+		self.assertNotIn("variables", sent)
+
+	def test_422_is_permanent_and_429_is_retried(self):
+		body = {"status": "error", "error": {"code": "outside_24h_window", "message": "Use a template"}}
+		with mock.patch.object(base_module.requests, "post", return_value=FakeResponse(422, body)):
+			with self.assertRaises(P.ProviderError) as ctx:
+				self.adapter().send(CRM_CONFIG, message())
+		self.assertEqual(ctx.exception.provider_error_code, "outside_24h_window")
+		self.assertTrue(ctx.exception.is_permanent_failure)
+		with mock.patch.object(base_module.requests, "post", return_value=FakeResponse(429, {"error": {"code": "rate_limited"}})):
+			with self.assertRaises(P.ProviderError) as ctx:
+				self.adapter().send(CRM_CONFIG, message())
+		self.assertFalse(ctx.exception.is_permanent_failure)
+
+	def test_network_failure_is_retried(self):
+		with mock.patch.object(base_module.requests, "post", side_effect=base_module.requests.ConnectionError("down")):
+			with self.assertRaises(P.ProviderError) as ctx:
+				self.adapter().send(CRM_CONFIG, message())
+		self.assertFalse(ctx.exception.is_permanent_failure)
+
+	def test_template_id_comes_from_provider_template_id(self):
+		self.assertEqual(self.adapter().template_id(template(provider_template_id=" k_1 ", message_id="HXabc")), "k_1")
+		self.assertEqual(self.adapter().template_id(template(message_id="HXabc")), "")
+
+
+class FakeTwilioException(Exception):
+	def __init__(self, status, code, msg):
+		super().__init__(msg)
+		self.status, self.code, self.msg = status, code, msg
+
+
+def install_fake_twilio(sent, error=None):
+	class Messages:
+		def create(self, **params):
+			if error:
+				raise error
+			sent.append(params)
+			return types.SimpleNamespace(sid="SM1", status="queued", date_created="2026-11-28 10:00:00")
+
+	class Client:
+		def __init__(self, sid, token):
+			sent.append({"auth": (sid, token)})
+			self.messages = Messages()
+
+	rest = types.ModuleType("twilio.rest")
+	rest.Client = Client
+	exc = types.ModuleType("twilio.base.exceptions")
+	exc.TwilioException = FakeTwilioException
+	return mock.patch.dict(
+		sys.modules,
+		{
+			"twilio": types.ModuleType("twilio"),
+			"twilio.rest": rest,
+			"twilio.base": types.ModuleType("twilio.base"),
+			"twilio.base.exceptions": exc,
+		},
+	)
+
+
+class FakeSettings:
+	twilio_account_sid = "AC123"
+	twilio_whatsapp_number = "919521373117"
+
+	def get_password(self, fieldname, raise_exception=True):
+		return "token" if fieldname == "twilio_auth_token" else ""
+
+
+TWILIO_CONFIG = P.ProviderConfig(name="Twilio", provider_type="Twilio", settings=FakeSettings())
+
+
+class TestTwilioAdapter(unittest.TestCase):
+	def test_template_call_uses_content_sid_and_named_variables(self):
+		sent = []
+		with install_fake_twilio(sent):
+			result = P.get_adapter("Twilio").send(TWILIO_CONFIG, message(template_id="HX123"))
+		params = sent[1]
+		self.assertEqual(params["to"], "whatsapp:+919876543210")
+		self.assertEqual(params["from_"], "whatsapp:+919521373117")
+		self.assertEqual(params["content_sid"], "HX123")
+		self.assertEqual(
+			json.loads(params["content_variables"]),
+			{"customer_name": "MOHAMMAD", "sales_manager_name": "Udayveer", "sales_manager_contact": "7742480729"},
+		)
+		self.assertEqual((result.sid, result.provider_type), ("SM1", "Twilio"))
+
+	def test_text_call(self):
+		sent = []
+		with install_fake_twilio(sent):
+			P.get_adapter("Twilio").send(TWILIO_CONFIG, message(kind="text", text="hi"))
+		self.assertEqual(sent[1]["body"], "hi")
+		self.assertNotIn("content_sid", sent[1])
+
+	def test_twilio_error_is_normalised(self):
+		with install_fake_twilio([], error=FakeTwilioException(400, 63007, "no template")):
+			with self.assertRaises(P.ProviderError) as ctx:
+				P.get_adapter("Twilio").send(TWILIO_CONFIG, message(template_id="HX123"))
+		self.assertEqual(ctx.exception.provider_error_code, 63007)
+		self.assertTrue(ctx.exception.is_permanent_failure)
+		with install_fake_twilio([], error=FakeTwilioException(500, 30008, "unknown")):
+			with self.assertRaises(P.ProviderError) as ctx:
+				P.get_adapter("Twilio").send(TWILIO_CONFIG, message(template_id="HX123"))
+		self.assertFalse(ctx.exception.is_permanent_failure)
+
+	def test_template_id_must_be_a_content_sid(self):
+		adapter = P.get_adapter("Twilio")
+		self.assertEqual(adapter.template_id(template(message_id="HX1")), "HX1")
+		with self.assertRaises(P.ProviderError):
+			adapter.template_id(template(message_id="k_1"))
+
+
+class TestSameCallForEveryProvider(unittest.TestCase):
+	def test_both_providers_receive_identical_variable_names_and_values(self):
+		msg = message(template_id="HX123")
+		sent = []
+		with install_fake_twilio(sent):
+			P.get_adapter("Twilio").send(TWILIO_CONFIG, msg)
+		twilio_vars = json.loads(sent[1]["content_variables"])
+		with mock.patch.object(base_module.requests, "post", return_value=FakeResponse(200, {"sid": "x"})) as post:
+			P.get_adapter("Kaiten CRM").send(CRM_CONFIG, msg)
+		crm_vars = post.call_args.kwargs["json"]["variables"]
+		self.assertEqual(twilio_vars, crm_vars)
+		self.assertEqual(list(twilio_vars), ["customer_name", "sales_manager_name", "sales_manager_contact"])
+
+
+class TestDispatch(unittest.TestCase):
+	def test_provider_type_picks_the_adapter_and_legacy_webhook_means_crm(self):
+		self.assertEqual(P.get_adapter("Webhook").provider_type, "Kaiten CRM")
+		self.assertEqual(P.canonical_provider_type("Webhook"), "Kaiten CRM")
+		with self.assertRaises(P.ProviderError):
+			P.get_adapter("Nope")
+
+	def test_send_template_uses_the_resolved_provider(self):
+		tmpl = template(provider_template_id="k_1", message_id="HX1")
+		with mock.patch.object(dispatch_module, "resolve_provider", return_value=CRM_CONFIG), mock.patch.object(
+			base_module.requests, "post", return_value=FakeResponse(200, {"sid": "a"})
+		) as post:
+			P.send_template(to="whatsapp:+91 98765-43210", template=tmpl, variables={"customer_name": "A"})
+		self.assertEqual(post.call_args.kwargs["json"]["to"], "919876543210")
+		self.assertEqual(post.call_args.kwargs["json"]["template_id"], "k_1")
+
+		sent = []
+		with mock.patch.object(dispatch_module, "resolve_provider", return_value=TWILIO_CONFIG), install_fake_twilio(sent):
+			P.send_template(to="919876543210", template=tmpl, variables={"customer_name": "A"})
+		self.assertEqual(sent[1]["content_sid"], "HX1")
+
+	def test_missing_template_id_names_the_missing_field(self):
+		with mock.patch.object(dispatch_module, "resolve_provider", return_value=CRM_CONFIG):
+			with self.assertRaises(P.ProviderError) as ctx:
+				P.send_template(to="919876543210", template=template(message_id="HX1"), variables={})
+		self.assertIn("Provider Template ID", str(ctx.exception))
+
+	def test_recipient_digits(self):
+		self.assertEqual(P.recipient_digits("+91 98765-43210"), "919876543210")
+		with self.assertRaises(P.ProviderError):
+			P.recipient_digits("abc")
+
+
+class TestBroadcastQueueHelpers(unittest.TestCase):
+	CONTENT = "Hi [Customer Name] from {{company_name}}. Call [Sales Manager Name]: [Contact No.] ({{customer_name}})"
+
+	def patch_db(self):
+		return mock.patch.multiple(
+			frappe.db,
+			exists=mock.Mock(return_value=True),
+			get_value=mock.Mock(return_value=self.CONTENT),
+		)
+
+	def test_names_exclude_company_values_that_are_filled_automatically(self):
+		from whatsapp_chat import broadcast_queue
+
+		with self.patch_db():
+			self.assertEqual(
+				broadcast_queue.template_variable_names("Any"),
+				["customer_name", "sales_manager_name", "contact_no"],
+			)
+
+	def test_rows_are_added_blank_for_missing_names_only_on_drafts(self):
+		from whatsapp_chat import broadcast_queue
+
+		class Doc(dict):
+			custom_message_status = "Draft"
+
+			def get(self, key, default=None):
+				return dict.get(self, key, default)
+
+			def append(self, table, row):
+				self.setdefault(table, []).append(types.SimpleNamespace(**row))
+
+		doc = Doc(
+			custom_message_template="Any",
+			custom_variables=[types.SimpleNamespace(variable_name="Customer Name", variable_value="A")],
+		)
+		with self.patch_db():
+			broadcast_queue.fill_template_variable_rows(doc)
+		names = [(r.variable_name, r.variable_value) for r in doc["custom_variables"]]
+		self.assertEqual(
+			names, [("Customer Name", "A"), ("sales_manager_name", ""), ("contact_no", "")]
+		)
+
+		sent = Doc(custom_message_template="Any", custom_variables=[])
+		sent.custom_message_status = "Sent"
+		with self.patch_db():
+			broadcast_queue.fill_template_variable_rows(sent)
+		self.assertEqual(sent["custom_variables"], [])
+
+
+if __name__ == "__main__":
+	unittest.main()

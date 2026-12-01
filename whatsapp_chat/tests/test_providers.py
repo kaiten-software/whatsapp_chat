@@ -337,53 +337,40 @@ class TestDispatch(unittest.TestCase):
 			P.recipient_digits("abc")
 
 
-class TestBroadcastQueueHelpers(unittest.TestCase):
-	CONTENT = "Hi [Customer Name] from {{company_name}}. Call [Sales Manager Name]: [Contact No.] ({{customer_name}})"
+class TestCleanVariables(unittest.TestCase):
+	"""Queue messages: the code decides names and values; they go out exactly as supplied."""
 
-	def patch_db(self):
-		return mock.patch.multiple(
-			frappe.db,
-			exists=mock.Mock(return_value=True),
-			get_value=mock.Mock(return_value=self.CONTENT),
-		)
+	def test_names_and_values_pass_through_unchanged_in_order(self):
+		supplied = {
+			"customer_name": "MOHAMMAD",
+			"amount": "116000",
+			"Contact No.": "7742480729",  # not renamed, not matched to any template text
+			"1": "positional names are also left alone",
+		}
+		cleaned = P.clean_variables(supplied)
+		self.assertEqual(list(cleaned.items()), list(supplied.items()))
 
-	def test_names_exclude_company_values_that_are_filled_automatically(self):
-		from whatsapp_chat import broadcast_queue
+	def test_values_are_sent_as_text_and_nothing_is_added_or_dropped(self):
+		cleaned = P.clean_variables({"amount": 11051, "balance": -0.37})
+		self.assertEqual(dict(cleaned), {"amount": "11051", "balance": "-0.37"})
+		self.assertEqual(dict(P.clean_variables({})), {})
+		self.assertNotIn("company_name", P.clean_variables({"customer_name": "A"}))
 
-		with self.patch_db():
-			self.assertEqual(
-				broadcast_queue.template_variable_names("Any"),
-				["customer_name", "sales_manager_name", "contact_no"],
+	def test_blank_values_are_refused_and_every_blank_name_is_listed(self):
+		with self.assertRaises(P.TemplateVariableError) as ctx:
+			P.clean_variables(
+				{"customer_name": "A", "sales_manager_name": "", "contact_no": None, "amount": "   "}
 			)
+		message = str(ctx.exception)
+		for name in ("sales_manager_name", "contact_no", "amount"):
+			self.assertIn(name, message)
+		self.assertNotIn("customer_name", message)
 
-	def test_rows_are_added_blank_for_missing_names_only_on_drafts(self):
-		from whatsapp_chat import broadcast_queue
+	def test_a_blank_value_is_never_retried(self):
+		self.assertTrue(P.TemplateVariableError.is_permanent_failure)
 
-		class Doc(dict):
-			custom_message_status = "Draft"
-
-			def get(self, key, default=None):
-				return dict.get(self, key, default)
-
-			def append(self, table, row):
-				self.setdefault(table, []).append(types.SimpleNamespace(**row))
-
-		doc = Doc(
-			custom_message_template="Any",
-			custom_variables=[types.SimpleNamespace(variable_name="Customer Name", variable_value="A")],
-		)
-		with self.patch_db():
-			broadcast_queue.fill_template_variable_rows(doc)
-		names = [(r.variable_name, r.variable_value) for r in doc["custom_variables"]]
-		self.assertEqual(
-			names, [("Customer Name", "A"), ("sales_manager_name", ""), ("contact_no", "")]
-		)
-
-		sent = Doc(custom_message_template="Any", custom_variables=[])
-		sent.custom_message_status = "Sent"
-		with self.patch_db():
-			broadcast_queue.fill_template_variable_rows(sent)
-		self.assertEqual(sent["custom_variables"], [])
+	def test_rows_with_no_name_are_skipped(self):
+		self.assertEqual(dict(P.clean_variables({"": "x", "  ": "y", "a": "1"})), {"a": "1"})
 
 
 if __name__ == "__main__":

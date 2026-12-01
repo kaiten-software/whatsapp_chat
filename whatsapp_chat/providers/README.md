@@ -3,9 +3,9 @@
 ERP code sends every WhatsApp message with the same call, whichever provider is selected:
 
 ```python
-from whatsapp_chat.providers import resolve_variables, send_template, send_text
+from whatsapp_chat.providers import clean_variables, send_template, send_text
 
-variables, unused = resolve_variables(template.content, supplied, defaults=company_defaults)
+variables = clean_variables(supplied)   # exactly what your code supplied
 send_template(to="919876543210", template=template, variables=variables, company=company)
 send_text(to="919876543210", text="hi", company=company)
 ```
@@ -18,9 +18,18 @@ send_text(to="919876543210", text="hi", company=company)
 
 ## Variables
 
-Matched by **name only** (`resolve_variables`). `[Customer Name]` and `{{customer_name}}` are the same name.
-A name used several times in a template takes one value. Missing names stop the send with an error that
-lists them; names the template does not use are dropped. Nothing is matched by position.
+For queue messages the **code decides the names and values** and `clean_variables` passes them through exactly as
+supplied (`{"customer_name": "Ravi", ...}`). Nothing is renamed, added, dropped, or matched against the template text.
+The template text in the ERP is only a display copy for people. Whether the names are right is decided by the provider
+(Kaiten CRM / Meta / Twilio), which returns an error naming any variable it did not expect or did not get.
+
+The one thing refused before sending is a **blank value**, because WhatsApp rejects empty parameters. The error names
+each blank variable. A name used several times in a template is supplied once.
+
+Company name and website are part of the template text itself (set when the template is copied from the CRM master
+template), not variables.
+
+Chat templates (the chat screen) still match values to the names found in the template body (`resolve_variables`).
 
 ## Adding a provider
 

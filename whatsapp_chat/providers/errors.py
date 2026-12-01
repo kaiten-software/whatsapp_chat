@@ -31,4 +31,7 @@ class ProviderError(frappe.ValidationError):
 
 
 class TemplateVariableError(frappe.ValidationError):
-	"""The supplied variable names do not match the names the template uses."""
+	"""The supplied variables cannot be sent (a blank value, or names that do not match a template)."""
+
+	# Retrying cannot fill a blank value, so queue retry logic must not try again.
+	is_permanent_failure = True

@@ -9,3 +9,4 @@ whatsapp_chat.patches.ensure_lead_message_log_field
 whatsapp_chat.patches.rename_webhook_provider_type_to_kaiten_crm
 whatsapp_chat.patches.single_template_id_and_twilio_name
 whatsapp_chat.patches.move_settings_into_provider
+whatsapp_chat.patches.delete_whatsapp_settings

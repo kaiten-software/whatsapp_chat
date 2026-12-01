@@ -7,8 +7,7 @@ from .base import HttpJsonAdapter, SendResult
 
 class KaitenCRMAdapter(HttpJsonAdapter):
 	provider_type = "Kaiten CRM"
-	template_id_fields = ("provider_template_id",)
-	template_id_label = "Provider Template ID"
+	template_id_label = "Template ID (Kaiten CRM, k_...)"
 
 	def headers(self, config, message):
 		headers = super().headers(config, message)

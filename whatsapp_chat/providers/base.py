@@ -54,9 +54,10 @@ class ProviderAdapter:
 	"""Translate an OutboundMessage for one provider."""
 
 	provider_type = ""
-	# Fields on a template document that can hold this provider's template id, in order.
-	template_id_fields = ()
-	template_id_label = "template id"
+	# One template id per template, whichever provider sends it: "message_id" on Meta Whatsapp
+	# Templates, "template_sid" on WhatsApp Template. A provider validates the id's format.
+	template_id_fields = ("message_id", "template_sid")
+	template_id_label = "Template ID"
 
 	def template_id(self, template):
 		for fieldname in self.template_id_fields:

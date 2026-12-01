@@ -175,7 +175,7 @@
     "columns": 0,
     "default": null,
     "depends_on": null,
-    "description": "Address this app calls when the provider type is Webhook.",
+    "description": "Address this app calls when the provider type is Kaiten CRM.",
     "documentation_url": null,
     "fetch_from": null,
     "fetch_if_empty": 0,
@@ -199,7 +199,7 @@
     "length": 0,
     "link_filters": null,
     "make_attachment_public": 0,
-    "mandatory_depends_on": "eval:doc.provider_type=='Webhook'",
+    "mandatory_depends_on": "eval:doc.provider_type=='Kaiten CRM'",
     "mask": 0,
     "max_height": null,
     "max_value": 0.0,
@@ -268,7 +268,7 @@
     "length": 0,
     "link_filters": null,
     "make_attachment_public": 0,
-    "mandatory_depends_on": "eval:doc.provider_type=='Webhook'",
+    "mandatory_depends_on": "eval:doc.provider_type=='Kaiten CRM'",
     "mask": 0,
     "max_height": null,
     "max_value": 0.0,
@@ -2499,7 +2499,8 @@
     "sticky": 0,
     "translatable": 0,
     "unique": 0,
-    "width": null
+    "width": null,
+    "idx": 1
    },
    {
     "alignment": null,
@@ -2568,7 +2569,8 @@
     "sticky": 0,
     "translatable": 0,
     "unique": 1,
-    "width": null
+    "width": null,
+    "idx": 2
    },
    {
     "alignment": null,
@@ -2582,7 +2584,7 @@
     "columns": 0,
     "default": null,
     "depends_on": null,
-    "description": "The Twilio Content Template SID (starts with HX...). Leave blank to send body as a regular message.",
+    "description": "The provider's template id: Twilio Content SID (HX...) or the Kaiten CRM template id (k_...). Leave blank to send body as a regular message.",
     "documentation_url": null,
     "fetch_from": null,
     "fetch_if_empty": 0,
@@ -2602,7 +2604,7 @@
     "in_preview": 0,
     "in_standard_filter": 0,
     "is_virtual": 0,
-    "label": "Twilio Content SID",
+    "label": "Template ID",
     "length": 0,
     "link_filters": null,
     "make_attachment_public": 0,
@@ -2637,76 +2639,8 @@
     "sticky": 0,
     "translatable": 0,
     "unique": 0,
-    "width": null
-   },
-   {
-    "alignment": null,
-    "allow_bulk_edit": 0,
-    "allow_in_quick_entry": 0,
-    "allow_on_submit": 0,
-    "bold": 0,
-    "button_color": null,
-    "collapsible": 0,
-    "collapsible_depends_on": null,
-    "columns": 0,
-    "default": null,
-    "depends_on": null,
-    "description": "The template id from Kaiten CRM (starts with k_). Used when the selected provider is Kaiten CRM.",
-    "documentation_url": null,
-    "fetch_from": null,
-    "fetch_if_empty": 0,
-    "fieldname": "provider_template_id",
-    "fieldtype": "Data",
-    "hidden": 0,
-    "hide_border": 0,
-    "hide_days": 0,
-    "hide_seconds": 0,
-    "ignore_user_permissions": 0,
-    "ignore_versioning": 0,
-    "ignore_xss_filter": 0,
-    "in_filter": 0,
-    "in_global_search": 0,
-    "in_import_template": 0,
-    "in_list_view": 0,
-    "in_preview": 0,
-    "in_standard_filter": 0,
-    "is_virtual": 0,
-    "label": "Kaiten CRM Template ID",
-    "length": 0,
-    "link_filters": null,
-    "make_attachment_public": 0,
-    "mandatory_depends_on": null,
-    "mask": 0,
-    "max_height": null,
-    "max_value": 0.0,
-    "min_value": 0.0,
-    "no_copy": 0,
-    "non_negative": 0,
-    "not_nullable": 0,
-    "oldfieldname": null,
-    "oldfieldtype": null,
-    "options": null,
-    "permlevel": 0,
-    "placeholder": null,
-    "precision": null,
-    "print_hide": 0,
-    "print_hide_if_no_value": 0,
-    "print_width": null,
-    "read_only": 0,
-    "read_only_depends_on": null,
-    "remember_last_selected_value": 0,
-    "report_hide": 0,
-    "reqd": 0,
-    "search_index": 0,
-    "set_only_once": 0,
-    "show_dashboard": 0,
-    "show_description_on_click": 0,
-    "show_on_timeline": 0,
-    "sort_options": 0,
-    "sticky": 0,
-    "translatable": 0,
-    "unique": 0,
-    "width": null
+    "width": null,
+    "idx": 3
    },
    {
     "alignment": null,
@@ -2775,7 +2709,8 @@
     "sticky": 0,
     "translatable": 0,
     "unique": 0,
-    "width": null
+    "width": null,
+    "idx": 4
    },
    {
     "alignment": null,
@@ -2844,7 +2779,8 @@
     "sticky": 0,
     "translatable": 0,
     "unique": 0,
-    "width": null
+    "width": null,
+    "idx": 5
    },
    {
     "alignment": null,
@@ -2913,7 +2849,8 @@
     "sticky": 0,
     "translatable": 0,
     "unique": 0,
-    "width": null
+    "width": null,
+    "idx": 6
    },
    {
     "alignment": null,
@@ -2982,7 +2919,8 @@
     "sticky": 0,
     "translatable": 0,
     "unique": 0,
-    "width": null
+    "width": null,
+    "idx": 7
    }
   ],
   "force_re_route_to_default_view": 0,
@@ -5479,7 +5417,7 @@
     "columns": 0,
     "default": null,
     "depends_on": null,
-    "description": null,
+    "description": "Informational. Sending uses the provider selected on the Company or WhatsApp Settings.",
     "documentation_url": null,
     "fetch_from": null,
     "fetch_if_empty": 0,
@@ -5534,7 +5472,8 @@
     "sticky": 0,
     "translatable": 0,
     "unique": 0,
-    "width": null
+    "width": null,
+    "idx": 1
    },
    {
     "alignment": null,
@@ -5603,7 +5542,8 @@
     "sticky": 0,
     "translatable": 0,
     "unique": 0,
-    "width": null
+    "width": null,
+    "idx": 2
    },
    {
     "alignment": null,
@@ -5672,7 +5612,8 @@
     "sticky": 0,
     "translatable": 0,
     "unique": 0,
-    "width": null
+    "width": null,
+    "idx": 3
    },
    {
     "alignment": null,
@@ -5741,7 +5682,8 @@
     "sticky": 0,
     "translatable": 0,
     "unique": 0,
-    "width": null
+    "width": null,
+    "idx": 4
    },
    {
     "alignment": null,
@@ -5810,7 +5752,8 @@
     "sticky": 0,
     "translatable": 0,
     "unique": 0,
-    "width": null
+    "width": null,
+    "idx": 5
    },
    {
     "alignment": null,
@@ -5879,7 +5822,8 @@
     "sticky": 0,
     "translatable": 0,
     "unique": 0,
-    "width": null
+    "width": null,
+    "idx": 6
    },
    {
     "alignment": null,
@@ -5948,7 +5892,8 @@
     "sticky": 0,
     "translatable": 0,
     "unique": 0,
-    "width": null
+    "width": null,
+    "idx": 7
    },
    {
     "alignment": null,
@@ -5961,8 +5906,8 @@
     "collapsible_depends_on": null,
     "columns": 0,
     "default": null,
-    "depends_on": "eval:!doc.provider_type || doc.provider_type=='Twilio'",
-    "description": "Twilio template number. It starts with HX.",
+    "depends_on": null,
+    "description": "The provider's template id: Twilio Content SID (HX...) or the Kaiten CRM template id (k_...).",
     "documentation_url": null,
     "fetch_from": null,
     "fetch_if_empty": 0,
@@ -5982,7 +5927,7 @@
     "in_preview": 0,
     "in_standard_filter": 0,
     "is_virtual": 0,
-    "label": "Message ID",
+    "label": "Template ID",
     "length": 0,
     "link_filters": null,
     "make_attachment_public": 0,
@@ -6017,76 +5962,8 @@
     "sticky": 0,
     "translatable": 0,
     "unique": 0,
-    "width": null
-   },
-   {
-    "alignment": null,
-    "allow_bulk_edit": 0,
-    "allow_in_quick_entry": 0,
-    "allow_on_submit": 0,
-    "bold": 0,
-    "button_color": null,
-    "collapsible": 0,
-    "collapsible_depends_on": null,
-    "columns": 0,
-    "default": null,
-    "depends_on": "eval:!doc.provider_type || doc.provider_type=='Webhook'",
-    "description": "CRM template id (k_...). Used when the provider type is Webhook.",
-    "documentation_url": null,
-    "fetch_from": null,
-    "fetch_if_empty": 0,
-    "fieldname": "provider_template_id",
-    "fieldtype": "Data",
-    "hidden": 0,
-    "hide_border": 0,
-    "hide_days": 0,
-    "hide_seconds": 0,
-    "ignore_user_permissions": 0,
-    "ignore_versioning": 0,
-    "ignore_xss_filter": 0,
-    "in_filter": 0,
-    "in_global_search": 0,
-    "in_import_template": 0,
-    "in_list_view": 0,
-    "in_preview": 0,
-    "in_standard_filter": 0,
-    "is_virtual": 0,
-    "label": "Provider Template ID",
-    "length": 0,
-    "link_filters": null,
-    "make_attachment_public": 0,
-    "mandatory_depends_on": null,
-    "mask": 0,
-    "max_height": null,
-    "max_value": 0.0,
-    "min_value": 0.0,
-    "no_copy": 0,
-    "non_negative": 0,
-    "not_nullable": 0,
-    "oldfieldname": null,
-    "oldfieldtype": null,
-    "options": null,
-    "permlevel": 0,
-    "placeholder": null,
-    "precision": null,
-    "print_hide": 0,
-    "print_hide_if_no_value": 0,
-    "print_width": null,
-    "read_only": 0,
-    "read_only_depends_on": null,
-    "remember_last_selected_value": 0,
-    "report_hide": 0,
-    "reqd": 0,
-    "search_index": 0,
-    "set_only_once": 0,
-    "show_dashboard": 0,
-    "show_description_on_click": 0,
-    "show_on_timeline": 0,
-    "sort_options": 0,
-    "sticky": 0,
-    "translatable": 0,
-    "unique": 0,
-    "width": null
+    "width": null,
+    "idx": 8
    },
    {
     "alignment": null,
@@ -6155,7 +6032,8 @@
     "sticky": 0,
     "translatable": 0,
     "unique": 0,
-    "width": null
+    "width": null,
+    "idx": 9
    }
   ],
   "force_re_route_to_default_view": 0,

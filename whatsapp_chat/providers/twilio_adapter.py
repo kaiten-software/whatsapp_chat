@@ -26,8 +26,7 @@ ERROR_MESSAGES = {
 
 class TwilioAdapter(ProviderAdapter):
 	provider_type = "Twilio"
-	template_id_fields = ("twilio_content_sid", "message_id", "template_sid")
-	template_id_label = "Twilio Content SID (HX...)"
+	template_id_label = "Template ID (Twilio Content SID, HX...)"
 
 	def template_id(self, template):
 		value = super().template_id(template)

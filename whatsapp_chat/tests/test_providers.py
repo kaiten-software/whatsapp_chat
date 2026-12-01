@@ -200,9 +200,11 @@ class TestKaitenCRMAdapter(unittest.TestCase):
 				self.adapter().send(CRM_CONFIG, message())
 		self.assertFalse(ctx.exception.is_permanent_failure)
 
-	def test_template_id_comes_from_provider_template_id(self):
-		self.assertEqual(self.adapter().template_id(template(provider_template_id=" k_1 ", message_id="HXabc")), "k_1")
-		self.assertEqual(self.adapter().template_id(template(message_id="HXabc")), "")
+	def test_template_id_is_the_one_template_id_field(self):
+		self.assertEqual(self.adapter().template_id(template(message_id=" k_1 ")), "k_1")
+		self.assertEqual(self.adapter().template_id(template(template_sid="k_2")), "k_2")
+		# No second id field is read.
+		self.assertEqual(self.adapter().template_id(template(provider_template_id="k_3")), "")
 
 
 class FakeTwilioException(Exception):
@@ -312,24 +314,35 @@ class TestDispatch(unittest.TestCase):
 			P.get_adapter("Nope")
 
 	def test_send_template_uses_the_resolved_provider(self):
-		tmpl = template(provider_template_id="k_1", message_id="HX1")
+		crm_tmpl = template(message_id="k_1")
+		twilio_tmpl = template(message_id="HX1")
 		with mock.patch.object(dispatch_module, "resolve_provider", return_value=CRM_CONFIG), mock.patch.object(
 			base_module.requests, "post", return_value=FakeResponse(200, {"sid": "a"})
 		) as post:
-			P.send_template(to="whatsapp:+91 98765-43210", template=tmpl, variables={"customer_name": "A"})
+			P.send_template(to="whatsapp:+91 98765-43210", template=crm_tmpl, variables={"customer_name": "A"})
 		self.assertEqual(post.call_args.kwargs["json"]["to"], "919876543210")
 		self.assertEqual(post.call_args.kwargs["json"]["template_id"], "k_1")
 
 		sent = []
 		with mock.patch.object(dispatch_module, "resolve_provider", return_value=TWILIO_CONFIG), install_fake_twilio(sent):
-			P.send_template(to="919876543210", template=tmpl, variables={"customer_name": "A"})
+			P.send_template(to="919876543210", template=twilio_tmpl, variables={"customer_name": "A"})
 		self.assertEqual(sent[1]["content_sid"], "HX1")
 
 	def test_missing_template_id_names_the_missing_field(self):
 		with mock.patch.object(dispatch_module, "resolve_provider", return_value=CRM_CONFIG):
 			with self.assertRaises(P.ProviderError) as ctx:
-				P.send_template(to="919876543210", template=template(message_id="HX1"), variables={})
-		self.assertIn("Provider Template ID", str(ctx.exception))
+				P.send_template(to="919876543210", template=template(), variables={})
+		self.assertIn("Template ID", str(ctx.exception))
+
+	def test_no_provider_selected_is_an_error_not_a_twilio_fallback(self):
+		settings = types.SimpleNamespace(provider="", twilio_account_sid="ACxxx", account_sid="ACxxx")
+		with mock.patch.object(dispatch_module.frappe, "get_single", return_value=settings), mock.patch.object(
+			dispatch_module, "_company_provider_name", return_value=""
+		):
+			with self.assertRaises(P.ProviderError) as ctx:
+				dispatch_module.resolve_provider("Any Co")
+		self.assertTrue(ctx.exception.is_permanent_failure)
+		self.assertIn("No WhatsApp provider", str(ctx.exception))
 
 	def test_recipient_digits(self):
 		self.assertEqual(P.recipient_digits("+91 98765-43210"), "919876543210")

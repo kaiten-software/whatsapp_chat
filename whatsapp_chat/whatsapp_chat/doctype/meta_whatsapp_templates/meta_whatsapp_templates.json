@@ -14,7 +14,6 @@
   "column_break_lblc",
   "content",
   "message_id",
-  "provider_template_id",
   "status"
  ],
  "fields": [
@@ -22,7 +21,8 @@
    "fieldname": "provider",
    "fieldtype": "Link",
    "label": "Provider",
-   "options": "WhatsApp Provider"
+   "options": "WhatsApp Provider",
+   "description": "Informational. Sending uses the provider selected on the Company or WhatsApp Settings."
   },
   {
    "fetch_from": "provider.provider_type",
@@ -59,18 +59,10 @@
    "label": "Content"
   },
   {
-   "depends_on": "eval:!doc.provider_type || doc.provider_type=='Twilio'",
-   "description": "Twilio template number. It starts with HX.",
+   "description": "The provider's template id: Twilio Content SID (HX...) or the Kaiten CRM template id (k_...).",
    "fieldname": "message_id",
    "fieldtype": "Data",
-   "label": "Message ID"
-  },
-  {
-   "depends_on": "eval:!doc.provider_type || doc.provider_type=='Webhook'",
-   "description": "CRM template id (k_...). Used when the provider type is Webhook.",
-   "fieldname": "provider_template_id",
-   "fieldtype": "Data",
-   "label": "Provider Template ID"
+   "label": "Template ID"
   },
   {
    "fieldname": "status",

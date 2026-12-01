@@ -13,8 +13,15 @@ send_text(to="919876543210", text="hi", company=company)
 ## Which provider is used
 
 1. `Company.custom_whatsapp_provider` (a WhatsApp Provider record), else
-2. `WhatsApp Settings.provider`, else
-3. Twilio, when Twilio credentials are filled in on WhatsApp Settings (older setups).
+2. `WhatsApp Settings.provider`.
+
+If neither is set, sending fails with "No WhatsApp provider is configured". There is no fallback to Twilio.
+
+## Template ID
+
+A template has **one** template id field (`message_id` on Meta Whatsapp Templates, `template_sid` on WhatsApp
+Template), whichever provider sends it. Each adapter checks the format (Twilio: `HX...`) and puts it in its own
+request: Twilio as `content_sid`, Kaiten CRM as `template_id`.
 
 ## Variables
 

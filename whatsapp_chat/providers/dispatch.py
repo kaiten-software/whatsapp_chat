@@ -44,7 +44,7 @@ def _company_provider_name(company):
 
 
 def resolve_provider(company=None):
-	"""Provider for this company: the Company's choice, else WhatsApp Settings, else Twilio credentials."""
+	"""Provider for this company: the Company's choice, else WhatsApp Settings. No other fallback."""
 	settings = frappe.get_single("WhatsApp Settings")
 
 	name = _company_provider_name(company) or (getattr(settings, "provider", None) or "").strip()
@@ -61,10 +61,6 @@ def resolve_provider(company=None):
 			settings=settings,
 			company=company or "",
 		)
-
-	# Older setups: no provider chosen, Twilio credentials filled in on WhatsApp Settings.
-	if getattr(settings, "twilio_account_sid", None) or getattr(settings, "account_sid", None):
-		return ProviderConfig(name="", provider_type="Twilio", settings=settings, company=company or "")
 
 	raise ProviderError(
 		"No WhatsApp provider is configured. Select one on the Company or in WhatsApp Settings.",

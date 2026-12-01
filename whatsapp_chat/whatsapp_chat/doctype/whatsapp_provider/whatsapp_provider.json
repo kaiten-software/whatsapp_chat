@@ -29,12 +29,12 @@
    "reqd": 1
   },
   {
-   "description": "Address this app calls when the provider type is Webhook.",
+   "description": "Address this app calls when the provider type is Kaiten CRM.",
    "fieldname": "provider_url",
    "fieldtype": "Data",
    "in_list_view": 1,
    "label": "Provider URL",
-   "mandatory_depends_on": "eval:doc.provider_type=='Webhook'",
+   "mandatory_depends_on": "eval:doc.provider_type=='Kaiten CRM'",
    "options": "URL"
   },
   {
@@ -42,7 +42,7 @@
    "fieldname": "api_key",
    "fieldtype": "Password",
    "label": "API Key",
-   "mandatory_depends_on": "eval:doc.provider_type=='Webhook'"
+   "mandatory_depends_on": "eval:doc.provider_type=='Kaiten CRM'"
   }
  ],
  "links": [],

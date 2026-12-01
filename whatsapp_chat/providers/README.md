@@ -12,10 +12,10 @@ send_text(to="919876543210", text="hi", company=company)
 
 ## Which provider is used
 
-1. `Company.custom_whatsapp_provider` (a WhatsApp Provider record), else
-2. `WhatsApp Settings.provider`.
+The one **enabled** WhatsApp Provider. Each provider record holds its own API key or Twilio credentials, sender
+number and default country code. Enabling a provider disables the others.
 
-If neither is set, sending fails with "No WhatsApp provider is configured". There is no fallback to Twilio.
+If none is enabled, sending fails with "No WhatsApp provider is enabled". There is no fallback to Twilio.
 
 ## Template ID
 

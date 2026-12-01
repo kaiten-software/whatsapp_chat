@@ -18,7 +18,12 @@ except ImportError:  # pragma: no cover - plain python
 	frappe.ValidationError = _ValidationError
 	frappe.generate_hash = lambda length=10: "h" * length
 	frappe.log_error = lambda **kwargs: None
-	frappe.utils = types.SimpleNamespace(now=lambda: "2026-11-28 10:00:00")
+	frappe.utils = types.SimpleNamespace(now=lambda: "2026-11-28 10:00:00", now_datetime=lambda: None)
+	frappe.get_all = lambda *a, **k: []
+	_password_module = types.ModuleType("frappe.utils.password")
+	_password_module.get_decrypted_password = lambda *a, **k: ""
+	_password_module.set_encrypted_password = lambda *a, **k: None
+	sys.modules["frappe.utils.password"] = _password_module
 	frappe.get_single = lambda name: None
 	frappe.get_doc = lambda *a, **k: None
 	frappe.get_meta = lambda name: None
@@ -241,15 +246,9 @@ def install_fake_twilio(sent, error=None):
 	)
 
 
-class FakeSettings:
-	twilio_account_sid = "AC123"
-	twilio_whatsapp_number = "919521373117"
-
-	def get_password(self, fieldname, raise_exception=True):
-		return "token" if fieldname == "twilio_auth_token" else ""
-
-
-TWILIO_CONFIG = P.ProviderConfig(name="Twilio", provider_type="Twilio", settings=FakeSettings())
+TWILIO_CONFIG = P.ProviderConfig(
+	name="Twilio", provider_type="Twilio", account_sid="AC123", auth_token="token", whatsapp_number="919521373117"
+)
 
 
 class TestTwilioAdapter(unittest.TestCase):
@@ -334,15 +333,41 @@ class TestDispatch(unittest.TestCase):
 				P.send_template(to="919876543210", template=template(), variables={})
 		self.assertIn("Template ID", str(ctx.exception))
 
-	def test_no_provider_selected_is_an_error_not_a_twilio_fallback(self):
-		settings = types.SimpleNamespace(provider="", twilio_account_sid="ACxxx", account_sid="ACxxx")
-		with mock.patch.object(dispatch_module.frappe, "get_single", return_value=settings), mock.patch.object(
-			dispatch_module, "_company_provider_name", return_value=""
+	def _resolve(self, enabled):
+		fake_doc = types.SimpleNamespace(
+			provider_type="Twilio",
+			provider_url="",
+			get=lambda name: {"twilio_account_sid": "AC1", "whatsapp_number": "+9100", "default_country_code": "+91"}.get(name),
+			get_password=lambda fieldname, raise_exception=True: "secret",
+		)
+		with mock.patch.object(dispatch_module.frappe, "get_all", return_value=enabled), mock.patch.object(
+			dispatch_module.frappe, "get_doc", return_value=fake_doc
 		):
-			with self.assertRaises(P.ProviderError) as ctx:
-				dispatch_module.resolve_provider("Any Co")
+			return dispatch_module.resolve_provider("Any Co")
+
+	def test_no_enabled_provider_is_an_error_not_a_twilio_fallback(self):
+		with self.assertRaises(P.ProviderError) as ctx:
+			self._resolve([])
 		self.assertTrue(ctx.exception.is_permanent_failure)
-		self.assertIn("No WhatsApp provider", str(ctx.exception))
+		self.assertIn("No WhatsApp provider is enabled", str(ctx.exception))
+
+	def test_two_enabled_providers_is_an_error(self):
+		with self.assertRaises(P.ProviderError) as ctx:
+			self._resolve(["Twilio", "CRM"])
+		self.assertIn("More than one", str(ctx.exception))
+
+	def test_the_one_enabled_provider_carries_its_own_credentials(self):
+		config = self._resolve(["Twilio"])
+		self.assertEqual(
+			(config.name, config.provider_type, config.account_sid, config.auth_token, config.whatsapp_number),
+			("Twilio", "Twilio", "AC1", "secret", "+9100"),
+		)
+
+	def test_twilio_without_credentials_names_the_provider(self):
+		empty = P.ProviderConfig(name="Twilio", provider_type="Twilio", account_sid="AC1", auth_token="", whatsapp_number="+91")
+		with self.assertRaises(P.ProviderError) as ctx:
+			P.get_adapter("Twilio").credentials(empty)
+		self.assertIn("Auth Token is not set on WhatsApp Provider Twilio", str(ctx.exception))
 
 	def test_recipient_digits(self):
 		self.assertEqual(P.recipient_digits("+91 98765-43210"), "919876543210")
@@ -388,3 +413,27 @@ class TestCleanVariables(unittest.TestCase):
 
 if __name__ == "__main__":
 	unittest.main()
+
+
+class TestMigrationChoice(unittest.TestCase):
+	"""Which provider the migration enables on a site that has none enabled yet."""
+
+	def setUp(self):
+		from whatsapp_chat.patches.move_settings_into_provider import choose_enabled
+
+		self.choose = choose_enabled
+		self.providers = {"CRM Kaiten": "Kaiten CRM", "Twilio": "Twilio"}
+
+	def test_the_provider_chosen_on_settings_wins(self):
+		self.assertEqual(self.choose("CRM Kaiten", [], self.providers, True), "CRM Kaiten")
+
+	def test_company_choice_is_used_when_settings_has_none_and_they_agree(self):
+		self.assertEqual(self.choose("", ["CRM Kaiten"], self.providers, False), "CRM Kaiten")
+		self.assertEqual(self.choose("", ["CRM Kaiten", "Twilio"], self.providers, False), "")
+
+	def test_twilio_credentials_keep_the_old_twilio_behaviour(self):
+		self.assertEqual(self.choose("", [], self.providers, True), "Twilio")
+
+	def test_nothing_chosen_and_no_credentials_enables_nothing(self):
+		self.assertEqual(self.choose("", [], self.providers, False), "")
+		self.assertEqual(self.choose("Gone", [], {"CRM Kaiten": "Kaiten CRM"}, False), "")

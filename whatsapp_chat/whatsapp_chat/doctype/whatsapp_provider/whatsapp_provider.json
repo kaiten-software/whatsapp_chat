@@ -8,8 +8,16 @@
  "field_order": [
   "provider_name",
   "provider_type",
+  "enabled",
+  "column_break_main",
+  "whatsapp_number",
+  "default_country_code",
+  "crm_section",
   "provider_url",
-  "api_key"
+  "api_key",
+  "twilio_section",
+  "twilio_account_sid",
+  "twilio_auth_token"
  ],
  "fields": [
   {
@@ -26,27 +34,79 @@
    "in_list_view": 1,
    "label": "Provider Type",
    "options": "Twilio\nKaiten CRM",
-   "reqd": 1
+   "reqd": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "default": "0",
+   "description": "Only one provider can be enabled. Enabling this one disables the others.",
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Enabled"
+  },
+  {
+   "fieldname": "column_break_main",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Sender WhatsApp number in E.164 format, e.g. +14155238886.",
+   "fieldname": "whatsapp_number",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "WhatsApp Number"
+  },
+  {
+   "default": "+91",
+   "description": "Prepended to mobile numbers that don't start with + (e.g. +91 for India).",
+   "fieldname": "default_country_code",
+   "fieldtype": "Data",
+   "label": "Default Country Code"
+  },
+  {
+   "depends_on": "eval:doc.provider_type=='Kaiten CRM'",
+   "fieldname": "crm_section",
+   "fieldtype": "Section Break",
+   "label": "Kaiten CRM"
   },
   {
    "description": "Address this app calls when the provider type is Kaiten CRM.",
    "fieldname": "provider_url",
    "fieldtype": "Data",
-   "in_list_view": 1,
+   "in_list_view": 0,
    "label": "Provider URL",
    "mandatory_depends_on": "eval:doc.provider_type=='Kaiten CRM'",
-   "options": "URL"
+   "options": "URL",
+   "depends_on": "eval:doc.provider_type=='Kaiten CRM'"
   },
   {
    "description": "Bearer key for this provider.",
    "fieldname": "api_key",
    "fieldtype": "Password",
    "label": "API Key",
-   "mandatory_depends_on": "eval:doc.provider_type=='Kaiten CRM'"
+   "mandatory_depends_on": "eval:doc.provider_type=='Kaiten CRM'",
+   "depends_on": "eval:doc.provider_type=='Kaiten CRM'"
+  },
+  {
+   "depends_on": "eval:doc.provider_type=='Twilio'",
+   "fieldname": "twilio_section",
+   "fieldtype": "Section Break",
+   "label": "Twilio"
+  },
+  {
+   "fieldname": "twilio_account_sid",
+   "fieldtype": "Data",
+   "label": "Account SID"
+  },
+  {
+   "fieldname": "twilio_auth_token",
+   "fieldtype": "Password",
+   "label": "Auth Token"
   }
  ],
  "links": [],
- "modified": "2026-10-30 00:00:00.000000",
+ "modified": "2026-12-02 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "WhatsApp Chat",
  "name": "WhatsApp Provider",

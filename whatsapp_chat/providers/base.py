@@ -46,7 +46,10 @@ class ProviderConfig:
 	provider_type: str  # canonical, e.g. "Twilio" or "Kaiten CRM"
 	url: str = ""
 	api_key: str = ""
-	settings: object = None  # the WhatsApp Settings document
+	account_sid: str = ""  # Twilio
+	auth_token: str = ""  # Twilio
+	whatsapp_number: str = ""  # sender number
+	default_country_code: str = ""
 	company: str = ""
 
 

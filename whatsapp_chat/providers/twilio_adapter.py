@@ -39,23 +39,16 @@ class TwilioAdapter(ProviderAdapter):
 		return value
 
 	def credentials(self, config):
-		settings = config.settings
-		get = (lambda name: getattr(settings, name, None)) if settings is not None else (lambda name: None)
-		account_sid = get("twilio_account_sid") or get("account_sid")
-		auth_token = ""
-		if settings is not None and hasattr(settings, "get_password"):
-			auth_token = settings.get_password("twilio_auth_token", raise_exception=False) or settings.get_password(
-				"auth_token", raise_exception=False
-			)
-		number = get("twilio_whatsapp_number") or get("whatsapp_number")
+		account_sid, auth_token, number = config.account_sid, config.auth_token, config.whatsapp_number
 		for value, label in (
 			(account_sid, "Account SID"),
 			(auth_token, "Auth Token"),
-			(number, "WhatsApp number"),
+			(number, "WhatsApp Number"),
 		):
 			if not value:
 				raise ProviderError(
-					"Twilio {0} is not configured in WhatsApp Settings".format(label), is_permanent_failure=True
+					"Twilio {0} is not set on WhatsApp Provider {1}".format(label, config.name or "Twilio"),
+					is_permanent_failure=True,
 				)
 		number = str(number).strip()
 		if number.startswith("whatsapp:"):

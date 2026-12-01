@@ -5,8 +5,8 @@ import frappe
 
 @frappe.whitelist()
 def get_selected_provider_name():
-	"""Name of the provider selected on the Company or in WhatsApp Settings."""
-	frappe.has_permission("WhatsApp Settings", "read", throw=True)
+	"""Name of the enabled WhatsApp Provider."""
+	frappe.has_permission("WhatsApp Provider", "read", throw=True)
 	from whatsapp_chat.providers import ProviderError, resolve_provider
 
 	try:

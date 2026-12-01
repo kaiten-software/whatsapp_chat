@@ -32,39 +32,33 @@ def _password(doc, fieldname):
 		return ""
 
 
-def _company_provider_name(company):
-	if not company:
-		return ""
-	try:
-		if not frappe.get_meta("Company").get_field("custom_whatsapp_provider"):
-			return ""
-		return frappe.db.get_value("Company", company, "custom_whatsapp_provider") or ""
-	except Exception:
-		return ""
-
-
 def resolve_provider(company=None):
-	"""Provider for this company: the Company's choice, else WhatsApp Settings. No other fallback."""
-	settings = frappe.get_single("WhatsApp Settings")
-
-	name = _company_provider_name(company) or (getattr(settings, "provider", None) or "").strip()
-	if name:
-		doc = frappe.get_doc("WhatsApp Provider", name)
-		provider_type = canonical_provider_type(doc.provider_type)
-		if not provider_type:
-			raise ProviderError("WhatsApp Provider {0} has no Provider Type".format(name), is_permanent_failure=True)
-		return ProviderConfig(
-			name=name,
-			provider_type=provider_type,
-			url=(doc.provider_url or "").strip(),
-			api_key=_password(doc, "api_key"),
-			settings=settings,
-			company=company or "",
+	"""The one enabled WhatsApp Provider. ``company`` is accepted for old callers and ignored."""
+	names = frappe.get_all("WhatsApp Provider", filters={"enabled": 1}, pluck="name", order_by="name asc")
+	if not names:
+		raise ProviderError(
+			"No WhatsApp provider is enabled. Enable one in WhatsApp Provider.", is_permanent_failure=True
 		)
-
-	raise ProviderError(
-		"No WhatsApp provider is configured. Select one on the Company or in WhatsApp Settings.",
-		is_permanent_failure=True,
+	if len(names) > 1:
+		raise ProviderError(
+			"More than one WhatsApp Provider is enabled ({0}). Keep only one enabled.".format(", ".join(names)),
+			is_permanent_failure=True,
+		)
+	name = names[0]
+	doc = frappe.get_doc("WhatsApp Provider", name)
+	provider_type = canonical_provider_type(doc.provider_type)
+	if not provider_type:
+		raise ProviderError("WhatsApp Provider {0} has no Provider Type".format(name), is_permanent_failure=True)
+	return ProviderConfig(
+		name=name,
+		provider_type=provider_type,
+		url=(doc.provider_url or "").strip(),
+		api_key=_password(doc, "api_key"),
+		account_sid=(doc.get("twilio_account_sid") or "").strip(),
+		auth_token=_password(doc, "twilio_auth_token"),
+		whatsapp_number=(doc.get("whatsapp_number") or "").strip(),
+		default_country_code=(doc.get("default_country_code") or "").strip(),
+		company=company or "",
 	)
 
 

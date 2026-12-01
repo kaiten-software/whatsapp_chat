@@ -1,4 +1,16 @@
-"""Template variables, matched by name only.
+"""Template variables.
+
+Broadcast queue messages use ``clean_variables``: the code that creates the message decides
+the names and values, and they are sent exactly as supplied. The template text is only a
+display copy for people, and the provider (Kaiten CRM / Meta / Twilio) is the authority on
+which names a template takes.
+
+Chat templates use ``resolve_variables`` below, which matches values to the names found in a
+template body.
+
+---
+
+Matching by name only (``resolve_variables``).
 
 A template body names its variables with ``{{customer_name}}`` or ``[Customer Name]``.
 The caller supplies values keyed by those names. Nothing is matched by position and
@@ -18,9 +30,6 @@ from collections import OrderedDict
 from .errors import TemplateVariableError
 
 _PLACEHOLDER_RE = re.compile(r"\{\{\s*([^}]+?)\s*\}\}|\[([^\]]+)\]")
-
-# Filled automatically from the Company when the template uses them (see kaiten_erp).
-SYSTEM_VARIABLE_NAMES = ("company_name", "company_website", "company_website_if_any")
 
 
 def normalize_name(label):
@@ -94,3 +103,29 @@ def resolve_variables(content, supplied, defaults=None):
 
 	unused = sorted(name for name in given if name not in variables)
 	return variables, unused
+
+
+def clean_variables(supplied):
+	"""Variables exactly as the code supplied them: ``{name: value}`` in the order given.
+
+	Nothing is renamed, added, dropped, or matched against template text. The only thing
+	refused is a blank value, because an empty parameter is rejected by WhatsApp; the error
+	names every blank variable so the script that built the message can be fixed.
+	"""
+	variables = OrderedDict()
+	blank = []
+	for name, value in (supplied or {}).items():
+		name = str(name or "").strip()
+		if not name:
+			continue
+		if _blank(value):
+			blank.append(name)
+		else:
+			variables[name] = str(value)
+	if blank:
+		raise TemplateVariableError(
+			"No value for template variable(s): {0}. Fill them in, or fix the code that builds this message.".format(
+				", ".join(blank)
+			)
+		)
+	return variables

@@ -437,3 +437,20 @@ class TestMigrationChoice(unittest.TestCase):
 	def test_nothing_chosen_and_no_credentials_enables_nothing(self):
 		self.assertEqual(self.choose("", [], self.providers, False), "")
 		self.assertEqual(self.choose("Gone", [], {"CRM Kaiten": "Kaiten CRM"}, False), "")
+
+
+class TestCleanDeadReferences(unittest.TestCase):
+	def test_items_pointing_at_the_deleted_doctype_are_removed_and_others_kept(self):
+		from whatsapp_chat.patches.clean_deleted_whatsapp_settings_references import strip_dead_items
+
+		payload = {
+			"recents": [
+				{"id": "ws:whatsapp-chat", "route": ["whatsapp-chat"]},
+				{"id": "form:WhatsApp Settings:WhatsApp Settings", "route": ["Form", "WhatsApp Settings", "WhatsApp Settings"]},
+				{"id": "form:WhatsApp Provider:Twilio", "route": ["Form", "WhatsApp Provider", "Twilio"]},
+			],
+			"theme": "dark",
+		}
+		cleaned = strip_dead_items(payload)
+		self.assertEqual([i["id"] for i in cleaned["recents"]], ["ws:whatsapp-chat", "form:WhatsApp Provider:Twilio"])
+		self.assertEqual(cleaned["theme"], "dark")

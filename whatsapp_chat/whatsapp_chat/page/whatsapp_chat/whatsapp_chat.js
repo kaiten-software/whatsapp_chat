@@ -43,14 +43,19 @@ class WhatsAppChat {
         this.start_polling();
     }
 
-    lead_from_url() {
+    chat_url() {
         const url = new URL(window.location.href);
-        return url.pathname === "/desk/whatsapp-chat" ? url.searchParams.get("lead") : null;
+        // Frappe can prefix the Desk page with the WhatsApp workspace.
+        return /^\/desk\/(?:whatsapp\/)?whatsapp-chat\/?$/.test(url.pathname) ? url : null;
+    }
+
+    lead_from_url() {
+        return this.chat_url()?.searchParams.get("lead") ?? null;
     }
 
     update_lead_url(name) {
-        const url = new URL(window.location.href);
-        if (url.pathname !== "/desk/whatsapp-chat") return;
+        const url = this.chat_url();
+        if (!url) return;
         if (name) url.searchParams.set("lead", name);
         else url.searchParams.delete("lead");
         if (url.href !== window.location.href) {

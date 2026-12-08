@@ -192,9 +192,9 @@ def _extract_media_url(text):
 
 
 @frappe.whitelist()
-def get_leads(search=None):
+def get_leads(search=None, lead: str | None = None):
     """
-    Fetch leads with last message info and unread counts.
+    Fetch leads with last message info and unread counts, or one exact saved Lead.
     Filtered by assignment — users see only their assigned leads,
     System Manager / Administrator sees all.
     """
@@ -215,16 +215,23 @@ def get_leads(search=None):
     conditions = ""
     values = {}
 
-    # Show leads that have a mobile number OR have message history
-    conditions += """ AND (
-        (l.mobile_no IS NOT NULL AND l.mobile_no != '')
-        OR EXISTS (
-            SELECT 1 FROM `tabLead Message Log` ml
-            WHERE ml.parent = l.name AND ml.parentfield = 'custom_message_log'
-        )
-    )"""
+    if lead:
+        _ensure_lead_scope_access(lead)
+        if not _is_admin_or_supervisor():
+            frappe.has_permission("Lead", doc=lead, throw=True)
+        conditions += " AND l.name = %(lead)s AND NULLIF(TRIM(l.mobile_no), '') IS NOT NULL"
+        values["lead"] = lead
+    else:
+        # Existing conversations stay visible even if their mobile number was removed.
+        conditions += """ AND (
+            (l.mobile_no IS NOT NULL AND l.mobile_no != '')
+            OR EXISTS (
+                SELECT 1 FROM `tabLead Message Log` ml
+                WHERE ml.parent = l.name AND ml.parentfield = 'custom_message_log'
+            )
+        )"""
 
-    if search:
+    if search and not lead:
         conditions += (
             " AND (l.lead_name LIKE %(search)s"
             " OR l.mobile_no LIKE %(search)s"

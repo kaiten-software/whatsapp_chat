@@ -21,6 +21,8 @@ class WhatsAppChat {
         $(wrapper).closest(".page-container").addClass("whatsapp-chat-page");
 
         this.current_lead = null;
+        this.pending_lead_link = null;
+        this.linked_lead = null;
         this.leads = [];
         this.search_timeout = null;
         this.poll_interval = null;
@@ -36,17 +38,65 @@ class WhatsAppChat {
 
     make() {
         this.render_layout();
-        this.fetch_leads();
         this.setup_realtime();
         this.setup_keyboard();
         this.start_polling();
     }
 
-    refresh() {
-        this.fetch_leads();
-        if (this.current_lead) {
-            this.fetch_messages();
+    lead_from_url() {
+        const url = new URL(window.location.href);
+        return url.pathname === "/desk/whatsapp-chat" ? url.searchParams.get("lead") : null;
+    }
+
+    update_lead_url(name) {
+        const url = new URL(window.location.href);
+        if (url.pathname !== "/desk/whatsapp-chat") return;
+        if (name) url.searchParams.set("lead", name);
+        else url.searchParams.delete("lead");
+        if (url.href !== window.location.href) {
+            window.history.replaceState(window.history.state, "", url.href);
         }
+    }
+
+    refresh() {
+        const lead = this.lead_from_url();
+        if (lead) {
+            this.open_lead_link(lead);
+        } else {
+            this.pending_lead_link = null;
+            if (this.current_lead) this.fetch_messages();
+        }
+        this.fetch_leads();
+    }
+
+    open_lead_link(name) {
+        this.clear_selection();
+        const request = {};
+        this.pending_lead_link = request;
+
+        frappe.call({
+            method: "whatsapp_chat.api.get_leads",
+            args: { lead: name },
+            callback: (r) => {
+                if (this.pending_lead_link !== request) return;
+                this.pending_lead_link = null;
+                if (this.lead_from_url() !== name) return;
+                const lead = (r.message || []).find((row) => row.name === name);
+                if (!lead) {
+                    frappe.show_alert({
+                        message: __("This Lead is unavailable or has no saved Mobile No."),
+                        indicator: "orange",
+                    });
+                    return;
+                }
+                this.leads = [lead, ...this.leads.filter((row) => row.name !== lead.name)];
+                this.select_lead(lead.name, lead);
+                this.render_leads();
+            },
+            error: () => {
+                if (this.pending_lead_link === request) this.pending_lead_link = null;
+            },
+        });
     }
 
     start_polling() {
@@ -176,6 +226,9 @@ class WhatsAppChat {
             args: { search: search || "" },
             callback: (r) => {
                 this.leads = r.message || [];
+                if (this.linked_lead && !this.leads.some((lead) => lead.name === this.linked_lead.name)) {
+                    this.leads.unshift(this.linked_lead);
+                }
                 this.render_leads();
             },
         });
@@ -413,10 +466,13 @@ class WhatsAppChat {
 
     /* ─────────────────────── Select Lead ──────────────────────── */
 
-    select_lead(lead_name) {
+    select_lead(lead_name, linked_lead = null) {
+        this.pending_lead_link = null;
+        this.linked_lead = linked_lead;
         this.current_lead = lead_name;
         this._messages_signature = null;
-        const lead = this.leads.find((l) => l.name === lead_name) || {};
+        const lead = linked_lead || this.leads.find((l) => l.name === lead_name) || {};
+        this.update_lead_url(lead.mobile_no?.trim() ? lead_name : null);
 
         // Highlight active contact
         this.$contacts.find(".wa-contact").removeClass("active");
@@ -640,6 +696,7 @@ class WhatsAppChat {
             method: "whatsapp_chat.api.get_ai_status",
             args: { lead: lead_name },
             callback: (r) => {
+                if (this.current_lead !== lead_name) return;
                 const data = r.message || {};
                 const status = data.status || "Off";
                 const is_active = status === "On" || status === "Pending";
@@ -710,12 +767,14 @@ class WhatsAppChat {
     /* ─────────────────────── Messages ─────────────────────────── */
 
     fetch_messages() {
-        if (!this.current_lead) return;
+        const lead = this.current_lead;
+        if (!lead) return;
 
         frappe.call({
             method: "whatsapp_chat.api.get_messages",
-            args: { lead: this.current_lead },
+            args: { lead },
             callback: (r) => {
+                if (this.current_lead !== lead) return;
                 const data = r.message || {};
                 const messages = data.messages || [];
                 this.last_customer_message_time = data.last_customer_message_time || null;
@@ -1203,15 +1262,13 @@ class WhatsAppChat {
     /* ─────────────────────── Mark Read ─────────────────────────── */
 
     mark_read() {
-        if (!this.current_lead) return;
+        const name = this.current_lead;
+        if (!name) return;
         frappe.call({
             method: "whatsapp_chat.api.mark_read",
-            args: { lead: this.current_lead },
+            args: { lead: name },
             callback: () => {
-                // Update badge in contact list
-                const lead = this.leads.find(
-                    (l) => l.name === this.current_lead
-                );
+                const lead = this.leads.find((row) => row.name === name);
                 if (lead) {
                     lead.unread_count = 0;
                     this.render_leads();
@@ -1240,25 +1297,27 @@ class WhatsAppChat {
 
     /* ────────────────────── Keyboard ──────────────────────────── */
 
+    clear_selection() {
+        this.pending_lead_link = null;
+        this.linked_lead = null;
+        this.current_lead = null;
+        this.$container.removeClass("chat-open");
+        this.$contacts.find(".wa-contact").removeClass("active");
+        this.$chat_area.html(`
+            <div class="wa-empty">
+                <div>
+                    <div style="font-size:48px;margin-bottom:24px;opacity:0.5">💬</div>
+                    <h2>WhatsApp Chat</h2>
+                    <p>Select a lead to start chatting.</p>
+                </div>
+            </div>`);
+    }
+
     setup_keyboard() {
         $(document).on("keydown.whatsapp_chat", (e) => {
-            // ESC → deselect lead (or close chat on mobile)
-            if (e.key === "Escape") {
-                if (this.current_lead) {
-                    this.current_lead = null;
-                    this.$container.removeClass("chat-open");
-                    this.$contacts
-                        .find(".wa-contact")
-                        .removeClass("active");
-                    this.$chat_area.html(`
-                        <div class="wa-empty">
-                            <div>
-                                <div style="font-size:48px;margin-bottom:24px;opacity:0.5">💬</div>
-                                <h2>WhatsApp Chat</h2>
-                                <p>Select a lead to start chatting.</p>
-                            </div>
-                        </div>`);
-                }
+            if (e.key === "Escape" && (this.current_lead || this.pending_lead_link)) {
+                this.clear_selection();
+                this.update_lead_url(null);
             }
         });
     }

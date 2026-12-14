@@ -1,8 +1,10 @@
 import json
 import re
+from html import escape
 from urllib.parse import quote, unquote, urlparse
 
 import frappe
+from bs4 import BeautifulSoup
 from frappe import _
 
 from whatsapp_chat.providers import (
@@ -343,6 +345,44 @@ def get_leads(search=None, lead: str | None = None):
             lead["is_favorite"] = user in liked_by.split("\n") if liked_by else False
 
     return leads
+
+
+@frappe.whitelist()
+def get_latest_lead_note(lead: str):
+    """Read the latest native ERPNext note for the chat header."""
+    _require_whatsapp_chat_access()
+    _ensure_lead_scope_access(lead)
+    doc = frappe.get_doc("Lead", lead)
+    doc.check_permission("read")
+
+    latest = max(doc.notes, key=lambda row: (str(row.added_on or ""), row.idx), default=None)
+    note = ""
+    if latest and latest.note:
+        content = BeautifulSoup(latest.note, "html.parser")
+        for line_break in content.find_all("br"):
+            line_break.replace_with("\n")
+        for block in content.find_all(["p", "div", "li"]):
+            block.append("\n")
+        note = content.get_text().strip()
+
+    return {"note": note, "can_add": frappe.has_permission("Lead", "write", doc=doc)}
+
+
+@frappe.whitelist(methods=["POST"])
+def add_lead_note(lead: str, note: str):
+    """Append a plain-text chat note to the Lead's native Notes section."""
+    _require_whatsapp_chat_access()
+    _ensure_lead_scope_access(lead)
+    note = note.strip().replace("\r\n", "\n").replace("\r", "\n")
+    if not note:
+        frappe.throw(_("Enter a note."))
+
+    doc = frappe.get_doc("Lead", lead, for_update=True)
+    doc.check_permission("read")
+    doc.check_permission("write")
+    doc.flags.from_whatsapp_chat = True
+    doc.add_note(escape(note).replace("\n", "<br>"))
+    return {"note": note}
 
 
 @frappe.whitelist()

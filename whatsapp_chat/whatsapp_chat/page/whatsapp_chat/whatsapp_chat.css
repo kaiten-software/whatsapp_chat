@@ -501,7 +501,7 @@
     inset-block: 0;
     inset-inline: 3px;
     border-radius: 4px;
-    background: var(--control-bg);
+    background: var(--scrollbar-track-color, transparent);
     content: "";
 }
 
@@ -513,7 +513,7 @@
 }
 
 .wa-note-scroll-thumb::before {
-    background: var(--text-muted);
+    background: var(--scrollbar-thumb-color, #b8b8b8);
 }
 
 .wa-note-scrollbar:active .wa-note-scroll-thumb {

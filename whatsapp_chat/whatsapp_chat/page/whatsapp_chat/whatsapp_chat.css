@@ -35,7 +35,9 @@
 /* ── Main container ──────────────────────────────────────────────── */
 .whatsapp-container {
     display: flex;
-    height: calc(100vh - 56px);
+    height: var(--wa-available-height, calc(100vh - 56px));
+    height: var(--wa-available-height, calc(100dvh - 56px));
+    container-type: inline-size;
     background: #0b141a;
     overflow: hidden;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
@@ -46,7 +48,7 @@
 /* ── Left Sidebar ────────────────────────────────────────────────── */
 .wa-sidebar {
     width: 380px;
-    min-width: 380px;
+    flex-shrink: 0;
     background: #111b21;
     border-right: 1px solid #2a3942;
     display: flex;
@@ -264,8 +266,10 @@
 /* Contact list */
 .wa-contacts {
     flex: 1;
+    min-height: 0;
     overflow-y: auto;
     overflow-x: hidden;
+    overscroll-behavior: contain;
 }
 
 .wa-contact {
@@ -397,6 +401,7 @@
     min-height: 56px;
     border-bottom: 1px solid #2a3942;
     gap: 12px;
+    flex-shrink: 0;
 }
 
 .wa-chat-header-info {
@@ -416,6 +421,59 @@
 .wa-chat-header-status {
     color: #8696a0;
     font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+.wa-contact-link,
+.wa-contact-link:hover,
+.wa-contact-link:focus-visible {
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 0.18em;
+}
+
+.wa-chat-header-status .wa-contact-link {
+    color: #66dfc2;
+}
+
+.wa-note-btn {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 100%;
+    min-height: 30px;
+    padding: 3px 0;
+    border: 0;
+    background: none;
+    color: #66dfc2;
+    font: inherit;
+    font-size: 13px;
+    text-align: start;
+    cursor: pointer;
+}
+
+.wa-note-btn:disabled {
+    opacity: 0.7;
+    cursor: wait;
+}
+
+.wa-note-preview {
+    min-width: 0;
+    overflow: hidden;
+    color: #d1d7db;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wa-note-full {
+    max-height: min(160px, 25dvh);
+    overflow: auto;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+.es-toast-container:has(.wa-chat-toast) {
+    bottom: 124px;
 }
 
 /* Chat header actions */
@@ -611,6 +669,8 @@
 }
 
 .wa-assign-close {
+    border: 0;
+    background: none;
     color: #8696a0;
     cursor: pointer;
     font-size: 14px;
@@ -770,7 +830,9 @@
 /* ── Messages ────────────────────────────────────────────────────── */
 .wa-messages {
     flex: 1;
+    min-height: 0;
     overflow-y: auto;
+    overscroll-behavior: contain;
     padding: 20px 60px;
     display: flex;
     flex-direction: column;
@@ -800,6 +862,7 @@
 /* Message bubble */
 .wa-message {
     max-width: 65%;
+    flex-shrink: 0;
     padding: 6px 7px 8px 9px;
     border-radius: 7.5px;
     margin-bottom: 2px;
@@ -831,6 +894,7 @@
 .wa-attachment-thumb-link {
     display: block;
     width: min(280px, 55vw);
+    max-width: 100%;
     border-radius: 10px;
     overflow: hidden;
     margin-bottom: 4px;
@@ -946,10 +1010,12 @@
     align-items: flex-end;
     gap: 8px;
     border-top: 1px solid #2a3942;
+    flex-shrink: 0;
 }
 
 .wa-message-input {
     flex: 1;
+    min-width: 0;
     padding: 9px 12px;
     background: #2a3942;
     border: none;
@@ -1098,6 +1164,9 @@
 
 /* Favorite star in contact name row — always visible */
 .wa-fav-star {
+    padding: 0;
+    border: 0;
+    background: none;
     font-size: 14px;
     color: #3d4852;
     cursor: pointer;
@@ -1121,6 +1190,13 @@
 .wa-contact-name-text {
     flex: 1;
     min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1142,6 +1218,12 @@
 .wa-header-fav.active {
     color: #fbbf24;
     opacity: 1;
+}
+
+.wa-header-fav:not(.active),
+.wa-fav-star:not(.active) {
+    color: #8696a0;
+    opacity: 0.85;
 }
 
 .wa-header-fav:hover {
@@ -1330,6 +1412,8 @@
 }
 
 .wa-tag-dropdown-close {
+    border: 0;
+    background: none;
     color: #8696a0;
     cursor: pointer;
     font-size: 14px;
@@ -1503,11 +1587,44 @@
     text-align: center;
 }
 
-/* ── Responsive ──────────────────────────────────────────────────── */
-@media (max-width: 768px) {
+.wa-back-btn {
+    display: none;
+    place-items: center;
+    background: none;
+    border: none;
+    color: #66dfc2;
+    cursor: pointer;
+    font-size: 24px;
+    padding: 0;
+}
+
+@container (max-width: 1080px) {
+    .wa-sidebar {
+        width: 31%;
+    }
+
+    .wa-chat-header {
+        gap: 8px;
+        padding-inline: 12px;
+    }
+
+    .wa-chat-header-actions {
+        gap: 5px;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        max-width: 64%;
+    }
+
+    .wa-messages {
+        padding-inline: 24px;
+    }
+}
+
+/* The Desk sidebar can make the app narrow even on a wide screen. */
+@container (max-width: 760px) {
     .wa-sidebar {
         width: 100%;
-        min-width: 100%;
+        border-right: 0;
     }
 
     .wa-chat-area {
@@ -1522,26 +1639,178 @@
         display: flex;
     }
 
+    .wa-sidebar-header,
+    .wa-search,
+    .wa-filter-bar,
+    .wa-tag-filter-bar,
+    .wa-header-tags-bar {
+        flex-shrink: 0;
+    }
+
+    .wa-filter-bar {
+        flex-wrap: wrap;
+        gap: 4px;
+    }
+
+    .wa-filter-btn {
+        min-height: 36px;
+        padding: 5px 9px;
+    }
+
+    .wa-chat-header {
+        position: relative;
+        flex-wrap: wrap;
+        column-gap: 8px;
+        row-gap: 4px;
+        padding: 6px 8px;
+    }
+
+    .wa-back-btn {
+        display: inline-grid;
+    }
+
+    .wa-chat-header-info {
+        flex: 1 1 0;
+    }
+
+    .wa-chat-header-actions {
+        flex: 1 1 100%;
+        justify-content: flex-start;
+        max-width: none;
+        gap: 4px;
+    }
+
+    .wa-chat-header-actions button,
+    .wa-session-badge,
+    .wa-ai-timer-badge {
+        padding-inline: 5px;
+        letter-spacing: 0;
+    }
+
+    .wa-chat-header-actions button {
+        min-height: 36px;
+    }
+
+    .wa-open-lead-btn {
+        min-width: 36px;
+    }
+
+    .wa-ai-timer-badge.off {
+        display: none;
+    }
+
+    .wa-back-btn,
+    .wa-header-fav,
+    .wa-template-btn,
+    .wa-send-btn {
+        min-width: 44px;
+        min-height: 44px;
+    }
+
+    .wa-note-btn {
+        min-height: 32px;
+    }
+
+    .wa-tag-container,
+    .wa-assign-container {
+        position: static;
+    }
+
+    .wa-tag-dropdown,
+    .wa-assign-dropdown {
+        inset-inline: 8px;
+        width: auto;
+        max-height: min(400px, 55dvh);
+        /* The measured app height also accounts for the on-screen keyboard. */
+        max-height: min(400px, max(80px, calc(var(--wa-available-height, 100dvh) - 146px)));
+        overflow-y: auto;
+        overscroll-behavior: contain;
+    }
+
+    .wa-tag-filter-options {
+        max-height: min(220px, max(48px, calc(var(--wa-available-height, 100dvh) - 300px)));
+    }
+
+    .wa-tag-dropdown > *,
+    .wa-assign-dropdown > * {
+        flex-shrink: 0;
+    }
+
+    .wa-tag-dropdown-close,
+    .wa-assign-close,
+    .wa-tag-filter-dropdown-close,
+    .wa-tag-filter-clear,
+    .wa-header-tag-remove {
+        display: inline-grid;
+        place-items: center;
+        min-width: 32px;
+        min-height: 32px;
+    }
+
+    .wa-unassign-btn,
+    .wa-tag-item-remove,
+    .wa-fav-star {
+        opacity: 1;
+    }
+
+    .wa-fav-star {
+        min-width: 32px;
+        min-height: 32px;
+    }
+
+    .wa-header-tags-bar {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        padding: 3px 8px;
+    }
+
+    .wa-header-tag {
+        flex-shrink: 0;
+    }
+
     .wa-messages {
-        padding: 10px 16px;
+        padding: 10px 12px;
     }
 
     .wa-message {
         max-width: 85%;
     }
 
-    .wa-back-btn {
-        display: inline-flex !important;
+    .wa-input-area {
+        padding: 6px 8px max(6px, var(--wa-bottom-inset, env(safe-area-inset-bottom)));
+        gap: 5px;
+    }
+
+    .wa-message-input {
+        min-height: 44px;
+        max-height: clamp(44px, calc(var(--wa-available-height, 100dvh) * 0.22), 100px);
+    }
+
+    .whatsapp-container input,
+    .wa-message-input {
+        font-size: 16px;
     }
 }
 
-/* Mobile back button (hidden on desktop) */
-.wa-back-btn {
-    display: none;
-    background: none;
-    border: none;
-    color: #00a884;
-    cursor: pointer;
-    font-size: 20px;
-    padding: 4px 8px 4px 0;
+@media (max-height: 440px) {
+    .wa-messages {
+        padding-block: 4px;
+    }
+}
+
+@media (max-width: 760px) {
+    .wa-chat-dialog .form-control {
+        font-size: 16px;
+    }
+}
+
+/* The visible Desk tab bar already includes the home indicator inset. */
+@media (max-width: 767.98px) {
+    body.has-mobile-nav .whatsapp-container {
+        --wa-bottom-inset: 0px;
+    }
+
+    body.has-mobile-nav .es-toast-container:has(.wa-chat-toast) {
+        bottom: calc(124px + var(--desk-mobile-nav-height, 57px));
+    }
 }

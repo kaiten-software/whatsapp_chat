@@ -38,6 +38,13 @@ class WhatsAppChat {
 
     make() {
         this.render_layout();
+        this.resize_viewport = () => this.fit_viewport();
+        window.addEventListener("resize", this.resize_viewport);
+        window.visualViewport?.addEventListener("resize", this.resize_viewport);
+        window.visualViewport?.addEventListener("scroll", this.resize_viewport);
+        // Desk can finish loading its mobile tab bar after the chat first renders.
+        this.desk_nav_observer = new MutationObserver(this.resize_viewport);
+        this.desk_nav_observer.observe(document.body, { attributes: true, attributeFilter: ["class"] });
         this.setup_realtime();
         this.setup_keyboard();
         this.start_polling();
@@ -64,6 +71,7 @@ class WhatsAppChat {
     }
 
     refresh() {
+        requestAnimationFrame(this.resize_viewport);
         const lead = this.lead_from_url();
         if (lead) {
             this.open_lead_link(lead);
@@ -88,7 +96,7 @@ class WhatsAppChat {
                 if (this.lead_from_url() !== name) return;
                 const lead = (r.message || []).find((row) => row.name === name);
                 if (!lead) {
-                    frappe.show_alert({
+                    this.show_alert({
                         message: __("This Lead is unavailable or has no saved Mobile No."),
                         indicator: "orange",
                     });
@@ -118,6 +126,24 @@ class WhatsAppChat {
 
     destroy() {
         if (this.poll_interval) clearInterval(this.poll_interval);
+        window.removeEventListener("resize", this.resize_viewport);
+        window.visualViewport?.removeEventListener("resize", this.resize_viewport);
+        window.visualViewport?.removeEventListener("scroll", this.resize_viewport);
+        this.desk_nav_observer?.disconnect();
+    }
+
+    fit_viewport() {
+        const container = this.$container[0];
+        if (!container.getClientRects().length) return;
+        const viewport = window.visualViewport;
+        const viewport_bottom = viewport ? viewport.height + viewport.offsetTop : window.innerHeight;
+        const nav = document.querySelector("frappe-mobile-nav.desk-mobile-nav")?.getBoundingClientRect();
+        const bottom = nav?.height ? Math.min(nav.top, viewport_bottom) : viewport_bottom;
+        const height = Math.max(0, Math.floor(bottom - container.getBoundingClientRect().top));
+        const messages = this.$chat_area.find(".wa-messages")[0];
+        const at_bottom = messages && messages.scrollHeight - messages.scrollTop - messages.clientHeight < 32;
+        container.style.setProperty("--wa-available-height", `${height}px`);
+        if (at_bottom) messages.scrollTop = messages.scrollHeight;
     }
 
     /* ───────────────────────── Layout ─────────────────────────── */
@@ -127,7 +153,7 @@ class WhatsAppChat {
             <div class="whatsapp-container">
                 <div class="wa-sidebar">
                     <div class="wa-sidebar-header">
-                        <h3>💬 WhatsApp</h3>
+                        <h3 tabindex="-1">💬 WhatsApp</h3>
                     </div>
                     <div class="wa-search">
                         <input type="text"
@@ -327,13 +353,13 @@ class WhatsAppChat {
             }
 
             html += `
-                <div class="wa-contact ${active}" data-lead="${lead.name}">
+                <div class="wa-contact ${active}" data-lead="${this.escape(lead.name)}">
                     <div class="wa-contact-avatar">${avatar_content}</div>
                     <div class="wa-contact-info">
                         <div class="wa-contact-name">
-                            <span class="wa-contact-name-text">${this.escape(lead.lead_name || lead.name)}</span>
+                            <button type="button" class="wa-contact-name-text">${this.escape(lead.lead_name || lead.name)}</button>
                             <span class="wa-time-csw">
-                                <span class="${fav_class}" data-lead="${lead.name}" title="${fav_title}">★</span>
+                                <button type="button" class="${fav_class}" title="${fav_title}" aria-label="${fav_title}" aria-pressed="${Boolean(lead.is_favorite)}">★</button>
                                 <span class="${time_class}">${time}</span>
                                 ${csw_dot}
                             </span>
@@ -353,14 +379,14 @@ class WhatsAppChat {
         this.$contacts.find(".wa-contact").on("click", (e) => {
             // Don't select lead if clicking star or tag chip
             if ($(e.target).closest(".wa-fav-star, .wa-tag-chip").length) return;
-            const lead_name = $(e.currentTarget).data("lead");
+            const lead_name = e.currentTarget.dataset.lead;
             this.select_lead(lead_name);
         });
 
         // Favorite star click
         this.$contacts.find(".wa-fav-star").on("click", (e) => {
             e.stopPropagation();
-            const lead_name = $(e.currentTarget).data("lead");
+            const lead_name = e.currentTarget.closest(".wa-contact").dataset.lead;
             this.toggle_favorite(lead_name);
         });
 
@@ -400,7 +426,9 @@ class WhatsAppChat {
         this.load_tag_filter_data().then((data) => {
             this.render_tag_filter_options((data && data.tags) || []);
             this.filter_tag_filter_options(this.$container.find(".wa-tag-filter-search").val() || "");
-            this.$container.find(".wa-tag-filter-search").focus();
+            if (!window.matchMedia("(pointer: coarse)").matches) {
+                this.$container.find(".wa-tag-filter-search").focus();
+            }
         });
     }
 
@@ -481,9 +509,7 @@ class WhatsAppChat {
 
         // Highlight active contact
         this.$contacts.find(".wa-contact").removeClass("active");
-        this.$contacts
-            .find(`[data-lead="${lead_name}"]`)
-            .addClass("active");
+        this.$contacts.find(".wa-contact").filter((_, row) => row.dataset.lead === lead_name).addClass("active");
 
         // Mobile: show chat
         this.$container.addClass("chat-open");
@@ -502,7 +528,7 @@ class WhatsAppChat {
                         <div class="wa-assign-dropdown" style="display:none;">
                             <div class="wa-assign-header">
                                 <span class="wa-assign-title">Assigned To</span>
-                                <span class="wa-assign-close">✕</span>
+                                <button class="wa-assign-close" type="button" aria-label="Close assignment">✕</button>
                             </div>
                             <div class="wa-assignee-list"></div>
                             <div class="wa-assign-search-wrap">
@@ -524,14 +550,18 @@ class WhatsAppChat {
 
         this.$chat_area.html(`
             <div class="wa-chat-header">
-                <button class="wa-back-btn" title="Back">←</button>
+                <button class="wa-back-btn" type="button" title="Back to conversations" aria-label="Back to conversations">←</button>
                 <div class="wa-avatar small">${avatar_content}</div>
                 <div class="wa-chat-header-info">
                     <div class="wa-chat-header-name-row">
                         <div class="wa-chat-header-name">${this.escape(lead.lead_name || lead_name)}</div>
-                        <button class="${fav_header_class}" data-lead="${lead_name}" title="Toggle favorite">★</button>
+                        <button class="${fav_header_class}" title="Toggle favorite" aria-pressed="${Boolean(is_fav)}">★</button>
                     </div>
-                    <div class="wa-chat-header-status">${this.escape(lead.mobile_no || "")}</div>
+                    <div class="wa-chat-header-status">${this.phone_link(lead.mobile_no || "")}</div>
+                    <button class="wa-note-btn" type="button">
+                        <span>${__("Note")}</span>
+                        <span class="wa-note-preview"></span>
+                    </button>
                 </div>
                 <div class="wa-chat-header-actions">
                     <div class="wa-tag-container">
@@ -539,7 +569,7 @@ class WhatsAppChat {
                         <div class="wa-tag-dropdown" style="display:none;">
                             <div class="wa-tag-dropdown-header">
                                 <span class="wa-tag-dropdown-title">Tags</span>
-                                <span class="wa-tag-dropdown-close">✕</span>
+                                <button class="wa-tag-dropdown-close" type="button" aria-label="Close tags">✕</button>
                             </div>
                             <div class="wa-tag-current"></div>
                             <div class="wa-tag-search-wrap">
@@ -555,7 +585,7 @@ class WhatsAppChat {
                     <span class="wa-ai-timer-badge" title="AI next response countdown">
                         🤖⏳ --
                     </span>
-                    <button class="wa-ai-toggle ${ai_active}" data-lead="${lead_name}" title="Click to toggle AI chat">
+                    <button class="wa-ai-toggle ${ai_active}" title="Click to toggle AI chat">
                         🤖 ${ai_status}
                     </button>
                     <button class="wa-open-lead-btn" title="Open Lead in ERPNext">↗</button>
@@ -570,6 +600,7 @@ class WhatsAppChat {
             <div class="wa-input-area">
                 <button class="wa-template-btn" title="Send Template">📋</button>
                 <textarea class="wa-message-input"
+                          aria-label="Message"
                           placeholder="Type a message"
                           rows="1"></textarea>
                 <button class="wa-send-btn" title="Send message">
@@ -585,7 +616,8 @@ class WhatsAppChat {
         // Bind events
         this.$chat_area.find(".wa-send-btn").on("click", () => this.send_message());
         this.$chat_area.find(".wa-message-input").on("keydown", (e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
+            if (e.key === "Enter" && !e.shiftKey && !e.originalEvent?.isComposing &&
+                !window.matchMedia("(pointer: coarse)").matches) {
                 e.preventDefault();
                 this.send_message();
             }
@@ -594,11 +626,16 @@ class WhatsAppChat {
             this.show_template_dialog()
         );
         this.$chat_area.find(".wa-open-lead-btn").on("click", () => {
-            window.open(`/app/lead/${lead_name}`, "_blank");
+            window.open(`/desk/lead/${encodeURIComponent(lead_name)}`, "_blank", "noopener");
         });
         this.$chat_area.find(".wa-back-btn").on("click", () => {
-            this.$container.removeClass("chat-open");
+            this.clear_selection();
+            this.update_lead_url(null);
+            this.$container.find(".wa-sidebar-header h3")[0].focus({ preventScroll: true });
         });
+        const $note_button = this.$chat_area.find(".wa-note-btn");
+        $note_button.on("click", () => this.open_note_dialog(lead_name, $note_button));
+        this.load_lead_note(lead_name, $note_button);
         this.$chat_area.find(".wa-ai-toggle").on("click", () => {
             this.toggle_ai_chat(lead_name);
         });
@@ -642,7 +679,7 @@ class WhatsAppChat {
             this.do_remove_tag(lead_name, tag);
         });
         // Close tag dropdown on outside click
-        $(document).on("click.wa-tag", (e) => {
+        $(document).off("click.wa-tag").on("click.wa-tag", (e) => {
             if (!$(e.target).closest(".wa-tag-container").length) {
                 this.$chat_area.find(".wa-tag-dropdown").hide();
             }
@@ -666,7 +703,7 @@ class WhatsAppChat {
                 this.filter_assign_users(e.target.value);
             });
             // Close dropdown when clicking outside
-            $(document).on("click.wa-assign", (e) => {
+            $(document).off("click.wa-assign").on("click.wa-assign", (e) => {
                 if (!$(e.target).closest(".wa-assign-container").length) {
                     this.$chat_area.find(".wa-assign-dropdown").hide();
                 }
@@ -684,6 +721,70 @@ class WhatsAppChat {
         this.mark_read();
         this.refresh_ai_status(lead_name);
         if (is_admin) this.load_assignee_badge(lead_name);
+    }
+
+    async load_lead_note(lead_name, $button) {
+        $button.prop("disabled", true);
+        try {
+            const { message } = await frappe.call({
+                method: "whatsapp_chat.api.get_latest_lead_note",
+                type: "GET",
+                args: { lead: lead_name },
+            });
+            this.show_note_preview($button, message);
+            return message;
+        } catch {
+            return null;
+        } finally {
+            $button.prop("disabled", false);
+        }
+    }
+
+    show_note_preview($button, data) {
+        $button.data("lead-note", data);
+        $button.find(".wa-note-preview").text(data.note || (data.can_add ? __("Add a note") : __("No notes")));
+    }
+
+    async open_note_dialog(lead_name, $button) {
+        const data = $button.data("lead-note") || await this.load_lead_note(lead_name, $button);
+        if (!data || !this.$chat_area[0].contains($button[0])) return;
+
+        const fields = [{ fieldname: "latest", fieldtype: "HTML" }];
+        if (data.can_add) {
+            fields.push({ fieldname: "note", fieldtype: "Small Text", label: __("New note"), reqd: 1 });
+        }
+        const dialog = new frappe.ui.Dialog({
+            title: __("Lead note"),
+            fields,
+            ...(data.can_add && {
+                primary_action_label: __("Save note"),
+                primary_action: async ({ note }) => {
+                    if (!note.trim()) {
+                        frappe.msgprint(__("Enter a note."));
+                        return;
+                    }
+                    const $save = dialog.get_primary_btn().prop("disabled", true);
+                    try {
+                        const { message } = await frappe.call({
+                            method: "whatsapp_chat.api.add_lead_note",
+                            args: { lead: lead_name, note },
+                        });
+                        this.show_note_preview($button, { ...data, note: message.note });
+                        dialog.hide();
+                        this.show_alert({ message: __("Note saved to Lead"), indicator: "green" });
+                    } catch {
+                        // Frappe displays the request error. Keep the text for retry.
+                    } finally {
+                        $save.prop("disabled", false);
+                    }
+                },
+            }),
+        });
+        dialog.$wrapper.addClass("wa-chat-dialog");
+        const $latest = dialog.fields_dict.latest.$wrapper;
+        $("<strong>").text(__("Latest note")).appendTo($latest);
+        $("<p>", { class: "wa-note-full" }).text(data.note || __("No notes yet")).appendTo($latest);
+        dialog.show();
     }
 
     load_assignee_badge(lead_name) {
@@ -870,7 +971,7 @@ class WhatsAppChat {
             }
 
             if (message_text) {
-                body_html += `<div class="wa-message-caption">${this.escape(message_text)}</div>`;
+                body_html += `<div class="wa-message-caption">${this.link_contact_details(message_text)}</div>`;
             }
 
             if (!body_html) {
@@ -911,9 +1012,9 @@ class WhatsAppChat {
             this.session_window_open = false;
             $badge.attr("class", "wa-session-badge closed")
                 .attr("title", "No customer messages yet. Send a template to start.")
-                .html("� No session");
+                .text(__("No session"));
             $input.prop("disabled", true)
-                .attr("placeholder", "Send a template to start the conversation");
+                .attr("placeholder", __("Use a template to start"));
             $sendBtn.prop("disabled", true).addClass("disabled");
             return;
         }
@@ -937,9 +1038,9 @@ class WhatsAppChat {
             this.session_window_open = false;
             $badge.attr("class", "wa-session-badge closed")
                 .attr("title", "Customer service window expired. Use template messages only.")
-                .html("� Window closed");
+                .text(__("Window closed"));
             $input.prop("disabled", true)
-                .attr("placeholder", "Window expired — use template messages only");
+                .attr("placeholder", __("Use a template to reply"));
             $sendBtn.prop("disabled", true).addClass("disabled");
         }
     }
@@ -964,7 +1065,7 @@ class WhatsAppChat {
                 const lead = this.leads.find((l) => l.name === lead_name);
                 if (lead) lead.custom_ai_chat_onoff = new_status;
 
-                frappe.show_alert({
+                this.show_alert({
                     message: `AI Chat → ${new_status}`,
                     indicator: is_active ? "green" : "orange",
                 });
@@ -1003,7 +1104,7 @@ class WhatsAppChat {
 
     send_message() {
         if (!this.session_window_open) {
-            frappe.show_alert(
+            this.show_alert(
                 { message: "Customer service window expired. Use a template message.", indicator: "orange" },
                 5
             );
@@ -1022,7 +1123,7 @@ class WhatsAppChat {
         this.$messages.append(`
             <div class="wa-message wa-message-outgoing wa-sending">
                 <div class="wa-message-sender">👤 You</div>
-                <div class="wa-message-text">${this.escape(message)}<span class="wa-message-meta">
+                <div class="wa-message-text">${this.link_contact_details(message)}<span class="wa-message-meta">
                         <span class="wa-message-time">${now_str}</span>
                         <span class="wa-message-status">🕐</span>
                     </span></div>
@@ -1039,7 +1140,7 @@ class WhatsAppChat {
                 );
             },
             error: () => {
-                frappe.show_alert(
+                this.show_alert(
                     { message: "Failed to send message", indicator: "red" },
                     5
                 );
@@ -1137,12 +1238,14 @@ class WhatsAppChat {
     show_template_dialog() {
         if (!this.current_lead) return;
 
-        const lead = this.leads.find((l) => l.name === this.current_lead) || {};
+        const lead_name = this.current_lead;
+        const lead = this.leads.find((l) => l.name === lead_name) || {};
         const customer_name = this._template_customer_name(lead);
 
         frappe.call({
             method: "whatsapp_chat.api.get_templates",
             callback: (r) => {
+                if (this.current_lead !== lead_name) return;
                 const templates = r.message || [];
                 if (!templates.length) {
                     frappe.msgprint(
@@ -1211,7 +1314,7 @@ class WhatsAppChat {
                         frappe.call({
                             method: "whatsapp_chat.api.send_template",
                             args: {
-                                lead: this.current_lead,
+                                lead: lead_name,
                                 template_name: selected.template_name,
                                 variables: JSON.stringify(vars),
                             },
@@ -1222,7 +1325,7 @@ class WhatsAppChat {
                                         .find(".wa-search-input")
                                         .val()
                                 );
-                                frappe.show_alert({
+                                this.show_alert({
                                     message: "Template sent!",
                                     indicator: "green",
                                 });
@@ -1259,6 +1362,7 @@ class WhatsAppChat {
                     refresh_preview();
                 });
 
+                d.$wrapper.addClass("wa-chat-dialog");
                 d.show();
             },
         });
@@ -1320,6 +1424,7 @@ class WhatsAppChat {
 
     setup_keyboard() {
         $(document).on("keydown.whatsapp_chat", (e) => {
+            if ($(e.target).closest(".modal").length || !this.$container.is(":visible")) return;
             if (e.key === "Escape" && (this.current_lead || this.pending_lead_link)) {
                 this.clear_selection();
                 this.update_lead_url(null);
@@ -1343,10 +1448,10 @@ class WhatsAppChat {
                 // Update header star if this lead is currently open
                 if (this.current_lead === lead_name) {
                     const $star = this.$chat_area.find(".wa-header-fav");
-                    $star.toggleClass("active", data.is_favorite);
+                    $star.toggleClass("active", data.is_favorite).attr("aria-pressed", Boolean(data.is_favorite));
                 }
 
-                frappe.show_alert({
+                this.show_alert({
                     message: data.is_favorite ? "Added to favorites" : "Removed from favorites",
                     indicator: data.is_favorite ? "green" : "orange",
                 });
@@ -1358,7 +1463,8 @@ class WhatsAppChat {
     open_tag_dropdown(lead_name) {
         const $dd = this.$chat_area.find(".wa-tag-dropdown");
         $dd.show();
-        this.$chat_area.find(".wa-tag-search").val("").focus();
+        const $search = this.$chat_area.find(".wa-tag-search").val("");
+        if (!window.matchMedia("(pointer: coarse)").matches) $search.focus();
 
         // Load current tags and all available tags
         Promise.all([
@@ -1457,12 +1563,14 @@ class WhatsAppChat {
         // Click tag name to add
         $list.find(".wa-tag-suggestion").on("click", (e) => {
             if ($(e.target).closest(".wa-tag-delete-btn").length) return;
+            e.stopPropagation();
             const tag = $(e.currentTarget).data("tag");
             this.do_add_tag(this.current_lead, tag);
         });
 
         // Click create button
         $list.find(".wa-tag-create").on("click", (e) => {
+            e.stopPropagation();
             const tag = $(e.currentTarget).data("tag");
             this.do_add_tag(this.current_lead, tag);
             this.$chat_area.find(".wa-tag-search").val("");
@@ -1493,7 +1601,8 @@ class WhatsAppChat {
                     args: { tag },
                     callback: () => {
                         this._all_tags_cache = null;
-                        frappe.show_alert({ message: `Tag "${tag}" deleted`, indicator: "red" });
+                        this._tag_filter_data = null;
+                        this.show_alert({ message: `Tag "${tag}" deleted`, indicator: "red" });
                         // Refresh tags on all leads
                         this.fetch_leads(this.$container.find(".wa-search-input").val());
                         if (this.current_lead) {
@@ -1513,8 +1622,9 @@ class WhatsAppChat {
             callback: () => {
                 // Clear tag cache so next open fetches fresh data
                 this._all_tags_cache = null;
+                this._tag_filter_data = null;
                 this.refresh_lead_tags(lead_name);
-                frappe.show_alert({ message: `Tag "${tag}" added`, indicator: "green" });
+                this.show_alert({ message: `Tag "${tag}" added`, indicator: "green" });
             },
         });
     }
@@ -1525,8 +1635,9 @@ class WhatsAppChat {
             args: { lead: lead_name, tag },
             callback: () => {
                 this._all_tags_cache = null;
+                this._tag_filter_data = null;
                 this.refresh_lead_tags(lead_name);
-                frappe.show_alert({ message: `Tag "${tag}" removed`, indicator: "orange" });
+                this.show_alert({ message: `Tag "${tag}" removed`, indicator: "orange" });
             },
         });
     }
@@ -1567,7 +1678,8 @@ class WhatsAppChat {
     open_assign_dropdown(lead_name) {
         const $dd = this.$chat_area.find(".wa-assign-dropdown");
         $dd.show();
-        this.$chat_area.find(".wa-assign-search").val("").focus();
+        const $search = this.$chat_area.find(".wa-assign-search").val("");
+        if (!window.matchMedia("(pointer: coarse)").matches) $search.focus();
 
         // Load current assignees and all users in parallel
         Promise.all([
@@ -1660,6 +1772,7 @@ class WhatsAppChat {
                 .join("")
         );
         $list.find(".wa-user-item").on("click", (e) => {
+            e.stopPropagation();
             const user = $(e.currentTarget).data("user");
             this.do_assign(this.current_lead, user);
         });
@@ -1751,6 +1864,42 @@ class WhatsAppChat {
         } else {
             $btn.html("👤 Assign").attr("title", "Assign Lead").removeClass("has-assignees");
         }
+    }
+
+    show_alert(message, seconds) {
+        this.$alert?.find(".close").triggerHandler("click");
+        this.$alert = frappe.show_alert(message, seconds)?.addClass("wa-chat-toast");
+    }
+
+    phone_link(number) {
+        const text = this.escape(number);
+        if (!/^\+?[\d(). \t\u00a0\u202f-]+$/.test(number)) return text;
+
+        let dial = number.replace(/[^\d+]/g, "");
+        // Some forms include India's domestic trunk prefix after the country code.
+        dial = dial.replace(/^\+910([6-9]\d{9})$/, "+91$1");
+        if (!/^(?:\+[1-9]\d{6,14}|\d{7,15})$/.test(dial)) return text;
+
+        return `<a class="wa-contact-link" href="tel:${dial}">${text}</a>`;
+    }
+
+    link_contact_details(message) {
+        // Also link standalone 10-digit numbers in callbacks without a phone field label.
+        const contacts = /(?<email>[\w.%+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,})|(?<label>\b(?:phone|mobile)(?:[ \t]+(?:number|no\.?))?[ \t]*:[ \t]*)(?<local>\+?[\d(][\d(). \t\u00a0\u202f-]{5,30}\d)(?!\w)|(?<![\w@/+])(?<international>\+\d[\d() \t\u00a0\u202f-]{5,30}\d)(?![\w@/+])|(?<![\w@/+.=#-])(?<bare>\d{10})(?![\w@/+=#-]|\.\d)/gi;
+        let html = "";
+        let cursor = 0;
+        for (const match of message.matchAll(contacts)) {
+            const { email, label, local, international, bare } = match.groups;
+            html += this.escape(message.slice(cursor, match.index));
+            if (email) {
+                const address = encodeURIComponent(email).replace("%40", "@");
+                html += `<a class="wa-contact-link" href="mailto:${address}">${this.escape(email)}</a>`;
+            } else {
+                html += this.escape(label) + this.phone_link(local || international || bare);
+            }
+            cursor = match.index + match[0].length;
+        }
+        return html + this.escape(message.slice(cursor));
     }
 
     escape(str) {

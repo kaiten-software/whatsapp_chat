@@ -57,7 +57,7 @@
   {
    "description": "Comma-separated variable names for reference (e.g. customer_name, amount, date)",
    "fieldname": "variables",
-   "fieldtype": "Data",
+   "fieldtype": "Small Text",
    "label": "Variables"
   }
  ],

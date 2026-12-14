@@ -17,3 +17,10 @@ The user still needs permission to read, create, and update Leads through the si
 ## Verify the CRM contract
 
 Send a Meta Lead with a `leadgen_id` and a `custom_lead_question_answers_child` array of objects containing `question` and `answer`. Verify **Sent to ERP** in CRM and five populated rows in the Lead Question Answers tab. Resend the same ID to check that ERP returns the same Lead and preserves one row per question.
+
+To sync Pipeline notes, include a `crm_notes` array with `id`, `text` and
+`created_at` on the CRM push. The timestamp can be ISO 8601 with an offset.
+ERPNext stores these in the existing **Notes** tab. Retries use the note ID
+or the embedded `Kaiten CRM ref` in native Notes rows to match the existing
+note. Omitting the list preserves stored notes. App installation and site
+migration set up the hidden note key on the standard CRM Note child DocType.

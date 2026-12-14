@@ -12,6 +12,7 @@ required_apps = ["erpnext"]
 after_sync = [
     "whatsapp_chat.patches.ensure_lead_message_log_field.execute",
     "whatsapp_chat.lead_questions.sync_lead_question_fields",
+    "whatsapp_chat.crm_notes.sync_crm_note_field",
     "whatsapp_chat.lead_analytics.sync_lead_analytics",
     "whatsapp_chat.crm_lead_push.ensure_unique_leadgen_id",
     "whatsapp_chat.crm_setup.setup_crm_utm_read_access",
@@ -45,10 +46,14 @@ doc_events = {
 website_route_rules = []
 
 # Fixtures
-# Lead fields are managed by setup hooks. Existing fixture files still import at install and migrate.
+# Lead fields and the CRM Note key are managed by setup hooks.
 fixtures = [
     {
         "dt": "Custom Field",
-        "filters": [["module", "=", "WhatsApp Chat"], ["dt", "!=", "Lead"]],
+        "filters": [
+            ["module", "=", "WhatsApp Chat"],
+            ["dt", "!=", "Lead"],
+            ["fieldname", "!=", "custom_whatsapp_crm_note_key"],
+        ],
     },
 ]

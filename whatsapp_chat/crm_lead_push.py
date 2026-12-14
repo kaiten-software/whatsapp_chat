@@ -9,6 +9,7 @@ from frappe.custom.doctype.property_setter.property_setter import make_property_
 from frappe.query_builder.functions import Count
 from frappe.utils import convert_utc_to_system_timezone
 
+from whatsapp_chat.crm_notes import NOTE_PAYLOAD_FIELD, merge_crm_notes, reconcile_crm_notes
 from whatsapp_chat.lead_analytics import CRM_FIELDS
 from whatsapp_chat.lead_questions import QUESTIONS_FIELD
 
@@ -65,6 +66,19 @@ def external_id(value):
 
 
 class CRMLead:
+	def update(self, values):
+		notes = values.get("notes")
+		if (
+			(values.get("leadgen_id") or self.get("leadgen_id"))
+			and isinstance(notes, list)
+			and notes
+			and all(isinstance(row, str) or isinstance(row, dict) and not row.get("name") for row in notes)
+		):
+			# CRM sends new notes; Desk loads its existing child rows with names.
+			values = {**values, NOTE_PAYLOAD_FIELD: values.get(NOTE_PAYLOAD_FIELD, notes)}
+			values.pop("notes")
+		return super().update(values)
+
 	def insert(self, *args, **kwargs):
 		key = crm_fieldname(self.meta, "leadgen_id")
 		leadgen_id = external_id(push_value(self, metadata_from(self), "leadgen_id"))
@@ -107,7 +121,7 @@ class CRMLead:
 			field = crm_fieldname(target.meta, key)
 			if field != key and target.meta.has_field(field) and nonempty(self.get(key)):
 				target.set(field, self.get(key))
-		for key in (*PUSH_ALIASES, "metadata"):
+		for key in (*PUSH_ALIASES, "metadata", NOTE_PAYLOAD_FIELD):
 			if nonempty(self.get(key)):
 				target.set(key, self.get(key))
 		if target.meta.has_field(QUESTIONS_FIELD) and (answers := self.get(QUESTIONS_FIELD)):
@@ -118,6 +132,13 @@ class CRMLead:
 		# Frappe checks document permissions before reaching this step. Resolve the
 		# attribution before validating the standard ERPNext Link fields.
 		apply_attribution(self)
+		if self.get(crm_fieldname(self.meta, "leadgen_id")):
+			notes = self.get(NOTE_PAYLOAD_FIELD)
+			if notes is None:
+				notes = metadata_from(self).get(NOTE_PAYLOAD_FIELD)
+			reconcile_crm_notes(self)
+			merge_crm_notes(self, notes)
+			reconcile_crm_notes(self)
 		super()._validate_links()
 
 

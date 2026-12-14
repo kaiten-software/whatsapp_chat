@@ -1123,7 +1123,7 @@ class WhatsAppChat {
         this.$messages.append(`
             <div class="wa-message wa-message-outgoing wa-sending">
                 <div class="wa-message-sender">👤 You</div>
-                <div class="wa-message-text">${this.escape(message)}<span class="wa-message-meta">
+                <div class="wa-message-text">${this.link_contact_details(message)}<span class="wa-message-meta">
                         <span class="wa-message-time">${now_str}</span>
                         <span class="wa-message-status">🕐</span>
                     </span></div>
@@ -1884,18 +1884,18 @@ class WhatsAppChat {
     }
 
     link_contact_details(message) {
-        // Link local numbers when the message identifies them as phone fields.
-        const contacts = /(?<email>[\w.%+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,})|(?<label>\b(?:phone|mobile)(?:[ \t]+(?:number|no\.?))?[ \t]*:[ \t]*)(?<local>\+?[\d(][\d(). \t\u00a0\u202f-]{5,30}\d)(?!\w)|(?<![\w@/+])(?<international>\+\d[\d() \t\u00a0\u202f-]{5,30}\d)(?![\w@/+])/gi;
+        // Also link standalone 10-digit numbers in callbacks without a phone field label.
+        const contacts = /(?<email>[\w.%+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,})|(?<label>\b(?:phone|mobile)(?:[ \t]+(?:number|no\.?))?[ \t]*:[ \t]*)(?<local>\+?[\d(][\d(). \t\u00a0\u202f-]{5,30}\d)(?!\w)|(?<![\w@/+])(?<international>\+\d[\d() \t\u00a0\u202f-]{5,30}\d)(?![\w@/+])|(?<![\w@/+.=#-])(?<bare>\d{10})(?![\w@/+=#-]|\.\d)/gi;
         let html = "";
         let cursor = 0;
         for (const match of message.matchAll(contacts)) {
-            const { email, label, local, international } = match.groups;
+            const { email, label, local, international, bare } = match.groups;
             html += this.escape(message.slice(cursor, match.index));
             if (email) {
                 const address = encodeURIComponent(email).replace("%40", "@");
                 html += `<a class="wa-contact-link" href="mailto:${address}">${this.escape(email)}</a>`;
             } else {
-                html += this.escape(label) + this.phone_link(local || international);
+                html += this.escape(label) + this.phone_link(local || international || bare);
             }
             cursor = match.index + match[0].length;
         }

@@ -436,40 +436,146 @@
     color: #66dfc2;
 }
 
-.wa-note-btn {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    max-width: 100%;
-    min-height: 30px;
-    padding: 3px 0;
-    border: 0;
-    background: none;
-    color: #66dfc2;
-    font: inherit;
-    font-size: 13px;
-    text-align: start;
-    cursor: pointer;
-}
-
-.wa-note-btn:disabled {
-    opacity: 0.7;
+.wa-note-btn[aria-busy="true"] {
     cursor: wait;
 }
 
-.wa-note-preview {
-    min-width: 0;
-    overflow: hidden;
-    color: #d1d7db;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+.wa-note-dialog .modal-body {
+    padding-block: 16px;
 }
 
-.wa-note-full {
-    max-height: min(160px, 25dvh);
-    overflow: auto;
+.wa-note-history-heading {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    column-gap: 12px;
+    margin-bottom: 8px;
+}
+
+.wa-note-history-heading h6 {
+    margin: 0;
+    color: var(--text-color);
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.wa-note-count {
+    color: var(--text-muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+
+.wa-note-scroll {
+    position: relative;
+    padding-inline-end: 16px;
+}
+
+.wa-note-list {
+    max-height: min(20rem, 42vh);
+    max-height: min(20rem, 42dvh);
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    list-style: none;
+}
+
+.wa-note-list::-webkit-scrollbar {
+    display: none;
+}
+
+.wa-note-scrollbar {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0;
+    width: 12px;
+    touch-action: none;
+    cursor: pointer;
+}
+
+.wa-note-scrollbar::before,
+.wa-note-scroll-thumb::before {
+    position: absolute;
+    inset-block: 0;
+    inset-inline: 3px;
+    border-radius: 4px;
+    background: var(--control-bg);
+    content: "";
+}
+
+.wa-note-scroll-thumb {
+    position: absolute;
+    inset-inline: 0;
+    inset-block-start: 0;
+    cursor: grab;
+}
+
+.wa-note-scroll-thumb::before {
+    background: var(--text-muted);
+}
+
+.wa-note-scrollbar:active .wa-note-scroll-thumb {
+    cursor: grabbing;
+}
+
+.wa-note-list:focus-visible {
+    outline: 2px solid var(--text-color);
+    outline-offset: 2px;
+    border-radius: 10px;
+}
+
+.wa-note-list li {
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--control-bg);
+    color: var(--text-color);
+    font-size: 14px;
+    line-height: 1.5;
     overflow-wrap: anywhere;
     white-space: pre-wrap;
+}
+
+.wa-note-list li + li {
+    margin-top: 6px;
+}
+
+.wa-note-empty {
+    margin: 0;
+    padding: 16px 12px;
+    border: 1px dashed var(--border-color);
+    border-radius: 10px;
+    color: var(--text-muted);
+}
+
+.wa-note-dialog .frappe-control[data-fieldname="note"] {
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border-color);
+}
+
+.wa-note-dialog .frappe-control[data-fieldname="note"] .form-group {
+    margin-bottom: 0;
+}
+
+.wa-note-dialog .frappe-control[data-fieldname="note"] .control-label {
+    color: var(--text-color);
+    font-weight: 600;
+}
+
+.wa-note-dialog textarea.form-control {
+    min-height: 0;
+    resize: none;
+}
+
+.wa-note-dialog .modal-footer {
+    padding-block: 10px;
+}
+
+.wa-note-dialog .btn-modal-primary,
+.wa-note-dialog .btn-modal-close {
+    min-height: 44px;
 }
 
 .es-toast-container:has(.wa-chat-toast) {
@@ -1362,7 +1468,8 @@
     position: relative;
 }
 
-.wa-tag-btn {
+.wa-tag-btn,
+.wa-note-btn {
     background: #2a3942;
     color: #8696a0;
     padding: 4px 10px;
@@ -1375,7 +1482,8 @@
     transition: all 0.2s;
 }
 
-.wa-tag-btn:hover {
+.wa-tag-btn:hover,
+.wa-note-btn:hover {
     border-color: #8696a0;
     color: #e9edef;
 }
@@ -1705,10 +1813,6 @@
     .wa-send-btn {
         min-width: 44px;
         min-height: 44px;
-    }
-
-    .wa-note-btn {
-        min-height: 32px;
     }
 
     .wa-tag-container,

@@ -558,10 +558,6 @@ class WhatsAppChat {
                         <button class="${fav_header_class}" title="Toggle favorite" aria-pressed="${Boolean(is_fav)}">★</button>
                     </div>
                     <div class="wa-chat-header-status">${this.phone_link(lead.mobile_no || "")}</div>
-                    <button class="wa-note-btn" type="button">
-                        <span>${__("Note")}</span>
-                        <span class="wa-note-preview"></span>
-                    </button>
                 </div>
                 <div class="wa-chat-header-actions">
                     <div class="wa-tag-container">
@@ -578,6 +574,9 @@ class WhatsAppChat {
                             <div class="wa-tag-suggestions"></div>
                         </div>
                     </div>
+                    <button class="wa-note-btn" type="button" aria-haspopup="dialog">
+                        <span aria-hidden="true">📝</span> ${__("Notes")}
+                    </button>
                     ${assign_html}
                     <span class="wa-session-badge" title="Customer service window status">
                         🚪 Checking...
@@ -635,7 +634,6 @@ class WhatsAppChat {
         });
         const $note_button = this.$chat_area.find(".wa-note-btn");
         $note_button.on("click", () => this.open_note_dialog(lead_name, $note_button));
-        this.load_lead_note(lead_name, $note_button);
         this.$chat_area.find(".wa-ai-toggle").on("click", () => {
             this.toggle_ai_chat(lead_name);
         });
@@ -723,39 +721,57 @@ class WhatsAppChat {
         if (is_admin) this.load_assignee_badge(lead_name);
     }
 
-    async load_lead_note(lead_name, $button) {
-        $button.prop("disabled", true);
+    async open_note_dialog(lead_name, $button) {
+        if ($button.attr("aria-busy") === "true") return;
+        $button.attr("aria-busy", "true");
+        let data;
         try {
             const { message } = await frappe.call({
-                method: "whatsapp_chat.api.get_latest_lead_note",
+                method: "whatsapp_chat.api.get_lead_notes",
                 type: "GET",
                 args: { lead: lead_name },
             });
-            this.show_note_preview($button, message);
-            return message;
+            data = message;
         } catch {
-            return null;
+            // Frappe displays the request error.
+            return;
         } finally {
-            $button.prop("disabled", false);
+            $button.removeAttr("aria-busy");
         }
-    }
+        if (!data || !this.$chat_area[0].contains($button[0]) || !$button.is(":visible")) return;
 
-    show_note_preview($button, data) {
-        $button.data("lead-note", data);
-        $button.find(".wa-note-preview").text(data.note || (data.can_add ? __("Add a note") : __("No notes")));
-    }
+        const $history = $("<section>", { class: "wa-note-history" });
+        const $heading = $("<div>", { class: "wa-note-history-heading" }).appendTo($history);
+        $("<h6>").text(__("History")).appendTo($heading);
+        const $count = $("<span>", { class: "wa-note-count", "aria-live": "polite" }).appendTo($heading);
+        const $scroll_area = $("<div>", { class: "wa-note-scroll" }).appendTo($history);
+        const $notes = $("<ul>", {
+            class: "wa-note-list", role: "list", "aria-label": __("Note history"), tabindex: 0,
+        }).appendTo($scroll_area);
+        const scrollbar = this.add_note_scrollbar($notes[0], $scroll_area);
+        const $empty = $("<p>", { class: "wa-note-empty" }).text(__("No notes yet"));
+        $history.append($empty);
+        let note_count = data.notes.length;
+        const update_history = () => {
+            $count.text(note_count === 1 ? __("1 note") : __("{0} notes", [note_count]));
+            $notes.prop("hidden", note_count === 0);
+            $empty.prop("hidden", note_count > 0);
+        };
+        for (const note of data.notes) {
+            $("<li>").text(note).appendTo($notes);
+        }
+        update_history();
 
-    async open_note_dialog(lead_name, $button) {
-        const data = $button.data("lead-note") || await this.load_lead_note(lead_name, $button);
-        if (!data || !this.$chat_area[0].contains($button[0])) return;
-
-        const fields = [{ fieldname: "latest", fieldtype: "HTML" }];
+        const fields = [{ fieldname: "history", fieldtype: "HTML" }];
         if (data.can_add) {
-            fields.push({ fieldname: "note", fieldtype: "Small Text", label: __("New note"), reqd: 1 });
+            fields.push({
+                fieldname: "note", fieldtype: "Small Text", label: __("New note"), reqd: 1, max_height: 84,
+            });
         }
         const dialog = new frappe.ui.Dialog({
-            title: __("Lead note"),
+            title: __("Lead notes"),
             fields,
+            no_focus: true,
             ...(data.can_add && {
                 primary_action_label: __("Save note"),
                 primary_action: async ({ note }) => {
@@ -763,14 +779,20 @@ class WhatsAppChat {
                         frappe.msgprint(__("Enter a note."));
                         return;
                     }
-                    const $save = dialog.get_primary_btn().prop("disabled", true);
+                    const $save = dialog.get_primary_btn();
+                    if ($save.prop("disabled")) return;
+                    $save.prop("disabled", true);
                     try {
                         const { message } = await frappe.call({
                             method: "whatsapp_chat.api.add_lead_note",
                             args: { lead: lead_name, note },
                         });
-                        this.show_note_preview($button, { ...data, note: message.note });
-                        dialog.hide();
+                        $notes.prepend($("<li>").text(message.note));
+                        note_count += 1;
+                        update_history();
+                        $notes.scrollTop(0);
+                        scrollbar.update();
+                        await dialog.set_value("note", "");
                         this.show_alert({ message: __("Note saved to Lead"), indicator: "green" });
                     } catch {
                         // Frappe displays the request error. Keep the text for retry.
@@ -780,11 +802,56 @@ class WhatsAppChat {
                 },
             }),
         });
-        dialog.$wrapper.addClass("wa-chat-dialog");
-        const $latest = dialog.fields_dict.latest.$wrapper;
-        $("<strong>").text(__("Latest note")).appendTo($latest);
-        $("<p>", { class: "wa-note-full" }).text(data.note || __("No notes yet")).appendTo($latest);
+        dialog.$wrapper.addClass("wa-chat-dialog wa-note-dialog");
+        dialog.$wrapper.one("hidden.bs.modal", () => {
+            scrollbar.disconnect();
+            dialog.$wrapper.remove();
+            if ($button.is(":visible")) $button.trigger("focus");
+        });
+        dialog.fields_dict.history.$wrapper.append($history);
         dialog.show();
+    }
+
+    add_note_scrollbar(list, $scroll_area) {
+        const rail = $("<div>", {
+            class: "wa-note-scrollbar", "aria-hidden": "true",
+        }).prop("hidden", true).appendTo($scroll_area)[0];
+        const thumb = $("<div>", { class: "wa-note-scroll-thumb" }).appendTo(rail)[0];
+
+        const update = () => {
+            const height = list.clientHeight;
+            const range = list.scrollHeight - height;
+            rail.hidden = !height || range <= 0;
+            if (rail.hidden) return;
+            const thumb_height = Math.min(height, Math.max(28, height * height / list.scrollHeight));
+            const progress = Math.min(1, Math.max(0, list.scrollTop / range));
+            thumb.style.height = `${thumb_height}px`;
+            thumb.style.transform = `translateY(${progress * (height - thumb_height)}px)`;
+        };
+        const observer = new ResizeObserver(update);
+        observer.observe(list);
+        list.addEventListener("scroll", update);
+
+        let grab_offset = 0;
+        const scroll_to_pointer = (event) => {
+            const travel = rail.clientHeight - thumb.offsetHeight;
+            if (travel <= 0) return;
+            const offset = event.clientY - rail.getBoundingClientRect().top - grab_offset;
+            list.scrollTop = (offset / travel) * (list.scrollHeight - list.clientHeight);
+        };
+        rail.addEventListener("pointerdown", (event) => {
+            if (event.button !== 0 || !event.isPrimary) return;
+            event.preventDefault();
+            grab_offset = event.target === thumb
+                ? event.clientY - thumb.getBoundingClientRect().top
+                : thumb.offsetHeight / 2;
+            rail.setPointerCapture(event.pointerId);
+            scroll_to_pointer(event);
+        });
+        rail.addEventListener("pointermove", (event) => {
+            if (rail.hasPointerCapture(event.pointerId)) scroll_to_pointer(event);
+        });
+        return { update, disconnect: () => observer.disconnect() };
     }
 
     load_assignee_badge(lead_name) {

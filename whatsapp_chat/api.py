@@ -347,25 +347,47 @@ def get_leads(search=None, lead: str | None = None):
     return leads
 
 
-@frappe.whitelist()
-def get_latest_lead_note(lead: str):
-    """Read the latest native ERPNext note for the chat header."""
+def _get_lead_for_notes(lead):
     _require_whatsapp_chat_access()
     _ensure_lead_scope_access(lead)
     doc = frappe.get_doc("Lead", lead)
     doc.check_permission("read")
+    return doc
 
-    latest = max(doc.notes, key=lambda row: (str(row.added_on or ""), row.idx), default=None)
-    note = ""
-    if latest and latest.note:
-        content = BeautifulSoup(latest.note, "html.parser")
-        for line_break in content.find_all("br"):
-            line_break.replace_with("\n")
-        for block in content.find_all(["p", "div", "li"]):
-            block.append("\n")
-        note = content.get_text().strip()
 
-    return {"note": note, "can_add": frappe.has_permission("Lead", "write", doc=doc)}
+def _lead_note_text(note):
+    content = BeautifulSoup(note or "", "html.parser")
+    for line_break in content.find_all("br"):
+        line_break.replace_with("\n")
+    for block in content.find_all(["p", "div", "li"]):
+        block.append("\n")
+    return content.get_text().strip()
+
+
+def _lead_note_order(row):
+    return str(row.added_on or ""), row.idx
+
+
+@frappe.whitelist()
+def get_latest_lead_note(lead: str):
+    """Read the latest native ERPNext note."""
+    doc = _get_lead_for_notes(lead)
+    latest = max(doc.notes, key=_lead_note_order, default=None)
+    return {
+        "note": _lead_note_text(latest.note) if latest else "",
+        "can_add": frappe.has_permission("Lead", "write", doc=doc),
+    }
+
+
+@frappe.whitelist()
+def get_lead_notes(lead: str):
+    """Read the Lead's native ERPNext notes, newest first."""
+    doc = _get_lead_for_notes(lead)
+    rows = sorted(doc.notes, key=_lead_note_order, reverse=True)
+    return {
+        "notes": [_lead_note_text(row.note) for row in rows],
+        "can_add": frappe.has_permission("Lead", "write", doc=doc),
+    }
 
 
 @frappe.whitelist(methods=["POST"])

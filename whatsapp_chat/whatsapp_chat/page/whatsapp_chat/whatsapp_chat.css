@@ -366,21 +366,36 @@
     text-overflow: ellipsis;
 }
 
-/* Unread badge */
-.wa-unread-badge {
-    background: #00a884;
-    color: #111b21;
+.wa-message-counts {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+    margin-left: 8px;
+}
+
+.wa-unread-badge,
+.wa-total-badge {
     font-size: 11px;
     font-weight: 600;
-    border-radius: 50%;
+    border-radius: 999px;
     min-width: 20px;
     height: 20px;
     display: flex;
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
-    margin-left: 8px;
     padding: 0 5px;
+}
+
+.wa-unread-badge {
+    background: #00a884;
+    color: #111b21;
+}
+
+.wa-total-badge {
+    background: #42505a;
+    color: #e9edef;
 }
 
 /* ── Right Chat Area ─────────────────────────────────────────────── */
@@ -534,6 +549,20 @@
     font-size: 14px;
     line-height: 1.5;
     overflow-wrap: anywhere;
+}
+
+.wa-note-meta {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 2px 12px;
+    margin-bottom: 4px;
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.wa-note-text {
     white-space: pre-wrap;
 }
 

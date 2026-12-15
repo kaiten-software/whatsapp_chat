@@ -73,7 +73,7 @@ class WhatsAppChat {
     refresh() {
         requestAnimationFrame(this.resize_viewport);
         const lead = this.lead_from_url();
-        if (lead) {
+        if (lead && lead !== this.current_lead) {
             this.open_lead_link(lead);
         } else {
             this.pending_lead_link = null;
@@ -326,8 +326,12 @@ class WhatsAppChat {
             const active = this.current_lead === lead.name ? "active" : "";
             const unread_badge =
                 lead.unread_count > 0
-                    ? `<span class="wa-unread-badge">${lead.unread_count}</span>`
+                    ? `<span class="wa-unread-badge" aria-label="${this.escape(__("{0} unread messages", [lead.unread_count]))}">${lead.unread_count}</span>
+                       <span aria-hidden="true">/</span>`
                     : "";
+            const customer_message_count = lead.customer_message_count;
+            const total_badge = customer_message_count == null ? "" :
+                `<span class="wa-total-badge" aria-label="${this.escape(__("{0} total customer messages", [customer_message_count]))}">${customer_message_count}</span>`;
             const time_class =
                 lead.unread_count > 0 ? "time has-unread" : "time";
 
@@ -366,7 +370,7 @@ class WhatsAppChat {
                         </div>
                         <div class="wa-contact-preview">
                             <span class="preview-text">${preview}</span>
-                            ${unread_badge}
+                            <span class="wa-message-counts">${unread_badge}${total_badge}</span>
                         </div>
                         ${tags_html}
                     </div>
@@ -757,8 +761,21 @@ class WhatsAppChat {
             $notes.prop("hidden", note_count === 0);
             $empty.prop("hidden", note_count > 0);
         };
+        const render_note = ({ note, added_by, added_on }) => {
+            const $item = $("<li>");
+            const $metadata = $("<div>", { class: "wa-note-meta" }).appendTo($item);
+            $("<span>").text(added_by || __("Unknown author")).appendTo($metadata);
+            if (added_on) {
+                $("<time>", { datetime: added_on.replace(" ", "T") })
+                    .text(frappe.datetime.str_to_user(added_on)).appendTo($metadata);
+            } else {
+                $("<span>").text(__("Unknown creation time")).appendTo($metadata);
+            }
+            $("<div>", { class: "wa-note-text" }).text(note).appendTo($item);
+            return $item;
+        };
         for (const note of data.notes) {
-            $("<li>").text(note).appendTo($notes);
+            $notes.append(render_note(note));
         }
         update_history();
 
@@ -787,7 +804,7 @@ class WhatsAppChat {
                             method: "whatsapp_chat.api.add_lead_note",
                             args: { lead: lead_name, note },
                         });
-                        $notes.prepend($("<li>").text(message.note));
+                        $notes.prepend(render_note(message));
                         note_count += 1;
                         update_history();
                         $notes.scrollTop(0);
@@ -803,10 +820,17 @@ class WhatsAppChat {
             }),
         });
         dialog.$wrapper.addClass("wa-chat-dialog wa-note-dialog");
+        dialog.$wrapper.on("keydown", (e) => {
+            if (e.key !== "Escape" || e.originalEvent?.isComposing) return;
+            e.preventDefault();
+            e.stopPropagation();
+            dialog.hide();
+        });
         dialog.$wrapper.one("hidden.bs.modal", () => {
             scrollbar.disconnect();
             dialog.$wrapper.remove();
-            if ($button.is(":visible")) $button.trigger("focus");
+            if ($button.is(":visible")) $button[0].focus({ preventScroll: true });
+            requestAnimationFrame(this.resize_viewport);
         });
         dialog.fields_dict.history.$wrapper.append($history);
         dialog.show();
@@ -1491,7 +1515,8 @@ class WhatsAppChat {
 
     setup_keyboard() {
         $(document).on("keydown.whatsapp_chat", (e) => {
-            if ($(e.target).closest(".modal").length || !this.$container.is(":visible")) return;
+            if (e.isDefaultPrevented() || $(e.target).closest(".modal").length ||
+                !this.$container.is(":visible")) return;
             if (e.key === "Escape" && (this.current_lead || this.pending_lead_link)) {
                 this.clear_selection();
                 this.update_lead_url(null);

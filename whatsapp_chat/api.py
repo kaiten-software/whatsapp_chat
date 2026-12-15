@@ -6,6 +6,7 @@ from urllib.parse import quote, unquote, urlparse
 import frappe
 from bs4 import BeautifulSoup
 from frappe import _
+from frappe.utils import get_fullname
 
 from whatsapp_chat.providers import (
     ProviderError,
@@ -196,7 +197,7 @@ def _extract_media_url(text):
 @frappe.whitelist()
 def get_leads(search=None, lead: str | None = None):
     """
-    Fetch leads with last message info and unread counts, or one exact saved Lead.
+    Fetch leads with last message info and customer message counts, or one exact saved Lead.
     Filtered by assignment — users see only their assigned leads,
     System Manager / Administrator sees all.
     """
@@ -262,14 +263,6 @@ def get_leads(search=None, lead: str | None = None):
             l.image,
             l._liked_by,
             (
-                SELECT COUNT(*)
-                FROM `tabLead Message Log` m
-                WHERE m.parent = l.name
-                AND m.parentfield = 'custom_message_log'
-                AND m.message_from = 'Customer'
-                AND m.agent_read_at IS NULL
-            ) AS unread_count,
-            (
                 SELECT m2.message
                 FROM `tabLead Message Log` m2
                 WHERE m2.parent = l.name
@@ -315,25 +308,44 @@ def get_leads(search=None, lead: str | None = None):
         else:
             lead["last_customer_message_time"] = None
 
-    # ── Attach tags (built-in Frappe Tag Link) ──────────────────────
-    lead_names = [l["name"] for l in leads]
+    if not leads:
+        return leads
+
+    lead_names = [row["name"] for row in leads]
+    message_counts = frappe.db.sql(
+        """
+        SELECT parent, COUNT(*) AS customer_message_count,
+            COUNT(CASE WHEN agent_read_at IS NULL THEN 1 END) AS unread_count
+        FROM `tabLead Message Log`
+        WHERE parent IN %s
+        AND parentfield = 'custom_message_log'
+        AND message_from = 'Customer'
+        GROUP BY parent
+        """,
+        (lead_names,),
+        as_dict=True,
+    )
+    counts_by_lead = {row["parent"]: row for row in message_counts}
+
+    tag_links = frappe.db.sql(
+        """
+        SELECT document_name, tag
+        FROM `tabTag Link`
+        WHERE document_type = 'Lead'
+        AND document_name IN %s
+        """,
+        (lead_names,),
+        as_dict=True,
+    )
     tags_map = {}
-    if lead_names:
-        tag_links = frappe.db.sql(
-            """
-            SELECT document_name, tag
-            FROM `tabTag Link`
-            WHERE document_type = 'Lead'
-            AND document_name IN %s
-            """,
-            (lead_names,),
-            as_dict=True,
-        )
-        for tl in tag_links:
-            tags_map.setdefault(tl["document_name"], []).append(tl["tag"])
+    for tl in tag_links:
+        tags_map.setdefault(tl["document_name"], []).append(tl["tag"])
 
     # ── Attach favorite status (built-in _liked_by) ─────────────────
     for lead in leads:
+        counts = counts_by_lead.get(lead["name"], {})
+        lead["unread_count"] = counts.get("unread_count", 0)
+        lead["customer_message_count"] = counts.get("customer_message_count", 0)
         lead["tags"] = tags_map.get(lead["name"], [])
         liked_by = lead.get("_liked_by") or ""
         # _liked_by is stored as JSON string list
@@ -365,7 +377,16 @@ def _lead_note_text(note):
 
 
 def _lead_note_order(row):
-    return str(row.added_on or ""), row.idx
+    return str(row.added_on or row.creation or ""), row.idx
+
+
+def _lead_note_details(row):
+    author = row.added_by or row.owner
+    return {
+        "note": _lead_note_text(row.note),
+        "added_by": get_fullname(author) if author else None,
+        "added_on": row.added_on or row.creation,
+    }
 
 
 @frappe.whitelist()
@@ -385,7 +406,7 @@ def get_lead_notes(lead: str):
     doc = _get_lead_for_notes(lead)
     rows = sorted(doc.notes, key=_lead_note_order, reverse=True)
     return {
-        "notes": [_lead_note_text(row.note) for row in rows],
+        "notes": [_lead_note_details(row) for row in rows],
         "can_add": frappe.has_permission("Lead", "write", doc=doc),
     }
 
@@ -404,7 +425,7 @@ def add_lead_note(lead: str, note: str):
     doc.check_permission("write")
     doc.flags.from_whatsapp_chat = True
     doc.add_note(escape(note).replace("\n", "<br>"))
-    return {"note": note}
+    return _lead_note_details(doc.notes[-1])
 
 
 @frappe.whitelist()

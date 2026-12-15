@@ -72,6 +72,8 @@ def send_template(
 	idempotency_key="",
 	sent_by_name="",
 	sent_by_type="bot",
+	recipient_type="",
+	recipient_name="",
 ):
 	"""Send an approved template. ``variables`` are already matched to the template by name."""
 	config = resolve_provider(company)
@@ -95,6 +97,8 @@ def send_template(
 		idempotency_key=idempotency_key or "",
 		sent_by_name=sent_by_name or template_name or "",
 		sent_by_type=sent_by_type,
+		recipient_type=recipient_type or "",
+		recipient_name=recipient_name or "",
 	)
 	return adapter.send(config, message)
 

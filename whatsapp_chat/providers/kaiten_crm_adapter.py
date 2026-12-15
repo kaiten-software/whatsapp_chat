@@ -20,6 +20,13 @@ class KaitenCRMAdapter(HttpJsonAdapter):
 			"client_reference": message.client_reference or "",
 			"sent_by": {"type": message.sent_by_type, "name": message.sent_by_name or ""},
 		}
+		if message.recipient_type:
+			# Tells the CRM who this is so it files the chat under Lead or Employee and never
+			# creates a lead for a staff member.
+			payload["recipient"] = {
+				"type": message.recipient_type,
+				"name": message.recipient_name or "",
+			}
 		if message.kind == "text":
 			payload.update({"type": "text", "text": message.text})
 		else:

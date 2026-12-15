@@ -26,6 +26,8 @@ class OutboundMessage:
 	idempotency_key: str = ""
 	sent_by_name: str = ""
 	sent_by_type: str = "bot"  # bot | automation | agent | api
+	recipient_type: str = ""  # "lead" (customer/lead) or "employee"; blank = not specified
+	recipient_name: str = ""  # display name of the person receiving the message
 
 
 @dataclass

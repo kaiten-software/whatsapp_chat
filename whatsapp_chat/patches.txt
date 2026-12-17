@@ -11,3 +11,4 @@ whatsapp_chat.patches.single_template_id_and_twilio_name
 whatsapp_chat.patches.move_settings_into_provider
 whatsapp_chat.patches.delete_whatsapp_settings
 whatsapp_chat.patches.clean_deleted_whatsapp_settings_references
+whatsapp_chat.patches.enable_whatsapp_on_companies_with_provider

@@ -5,6 +5,7 @@ from urllib.parse import quote, unquote, urlparse
 import frappe
 from frappe import _
 
+from whatsapp_chat.chat_media import kaiten_header_media
 from whatsapp_chat.providers import (
     ProviderError,
     TemplateVariableError,
@@ -194,7 +195,7 @@ def _extract_media_url(text):
 @frappe.whitelist()
 def get_leads(search=None, lead: str | None = None):
     """
-    Fetch leads with last message info and unread counts, or one exact saved Lead.
+    Fetch leads with last message info and customer message counts, or one exact saved Lead.
     Filtered by assignment — users see only their assigned leads,
     System Manager / Administrator sees all.
     """
@@ -260,14 +261,6 @@ def get_leads(search=None, lead: str | None = None):
             l.image,
             l._liked_by,
             (
-                SELECT COUNT(*)
-                FROM `tabLead Message Log` m
-                WHERE m.parent = l.name
-                AND m.parentfield = 'custom_message_log'
-                AND m.message_from = 'Customer'
-                AND m.agent_read_at IS NULL
-            ) AS unread_count,
-            (
                 SELECT m2.message
                 FROM `tabLead Message Log` m2
                 WHERE m2.parent = l.name
@@ -313,25 +306,44 @@ def get_leads(search=None, lead: str | None = None):
         else:
             lead["last_customer_message_time"] = None
 
-    # ── Attach tags (built-in Frappe Tag Link) ──────────────────────
-    lead_names = [l["name"] for l in leads]
+    if not leads:
+        return leads
+
+    lead_names = [row["name"] for row in leads]
+    message_counts = frappe.db.sql(
+        """
+        SELECT parent, COUNT(*) AS customer_message_count,
+            COUNT(CASE WHEN agent_read_at IS NULL THEN 1 END) AS unread_count
+        FROM `tabLead Message Log`
+        WHERE parent IN %s
+        AND parentfield = 'custom_message_log'
+        AND message_from = 'Customer'
+        GROUP BY parent
+        """,
+        (lead_names,),
+        as_dict=True,
+    )
+    counts_by_lead = {row["parent"]: row for row in message_counts}
+
+    tag_links = frappe.db.sql(
+        """
+        SELECT document_name, tag
+        FROM `tabTag Link`
+        WHERE document_type = 'Lead'
+        AND document_name IN %s
+        """,
+        (lead_names,),
+        as_dict=True,
+    )
     tags_map = {}
-    if lead_names:
-        tag_links = frappe.db.sql(
-            """
-            SELECT document_name, tag
-            FROM `tabTag Link`
-            WHERE document_type = 'Lead'
-            AND document_name IN %s
-            """,
-            (lead_names,),
-            as_dict=True,
-        )
-        for tl in tag_links:
-            tags_map.setdefault(tl["document_name"], []).append(tl["tag"])
+    for tl in tag_links:
+        tags_map.setdefault(tl["document_name"], []).append(tl["tag"])
 
     # ── Attach favorite status (built-in _liked_by) ─────────────────
     for lead in leads:
+        counts = counts_by_lead.get(lead["name"], {})
+        lead["unread_count"] = counts.get("unread_count", 0)
+        lead["customer_message_count"] = counts.get("customer_message_count", 0)
         lead["tags"] = tags_map.get(lead["name"], [])
         liked_by = lead.get("_liked_by") or ""
         # _liked_by is stored as JSON string list
@@ -514,17 +526,21 @@ def send_template(lead, template_name, variables=None):
         vars_dict = json.loads(variables) if isinstance(variables, str) else variables
 
     chat_vars = _chat_template_variables(template, vars_dict)
-    image_value = str(chat_vars.get("image") or template.get("media_url") or "").strip()
-    image_name = _normalize_media_filename(image_value)
     if chat_vars.get("image"):
         chat_vars["image"] = _normalize_media_url(chat_vars["image"]) or chat_vars["image"]
 
-    # Same call whichever provider is selected for this lead's company.
+    rendered_media_url = _render_template_body(template.get("media_url") or "", chat_vars).strip()
+    normalized_media_url = _normalize_media_url(rendered_media_url)
     company = lead_doc.get("company")
     sent_by_name = frappe.utils.get_fullname(frappe.session.user)
     try:
         adapter = get_adapter(resolve_provider(company).provider_type)
         if adapter.template_id(template):
+            if adapter.provider_type == "Kaiten CRM":
+                media = kaiten_header_media(vars_dict, normalized_media_url, chat_vars.get("image"))
+                if media:
+                    chat_vars["media"] = media
+                    normalized_media_url = media if media.lower().startswith("https://") else ""
             sent_msg = provider_send_template(
                 to=mobile_no,
                 template=template,
@@ -548,10 +564,7 @@ def send_template(lead, template_name, variables=None):
 
     # Prepare what appears in chat log
     rendered_text = _render_template_body(template.body or template.template_name, chat_vars)
-    rendered_media_url = _render_template_body(template.get("media_url") or "", chat_vars).strip()
-    normalized_media_url = _normalize_media_url(rendered_media_url)
-    extracted_media_url = _extract_media_url(rendered_text)
-    attachment_url = normalized_media_url or extracted_media_url or (_build_public_file_url(image_name) if image_name else "")
+    attachment_url = normalized_media_url or _extract_media_url(rendered_text) or chat_vars.get("image", "")
 
     # Keep caption clean if URL placeholder is embedded in body
     message_for_log = (rendered_text or template.template_name or "").strip()
@@ -601,11 +614,15 @@ def get_templates():
     """Get all WhatsApp templates for the template picker."""
     _require_whatsapp_chat_access()
 
-    return frappe.get_all(
+    templates = frappe.get_all(
         "WhatsApp Template",
         fields=["name", "template_name", "template_sid", "body", "variables", "language", "media_url"],
         order_by="template_name asc",
     )
+    provider = frappe.db.get_value("WhatsApp Provider", {"enabled": 1}, "provider_type")
+    for template in templates:
+        template["kaiten_header"] = provider in ("Kaiten CRM", "Webhook") and bool(template.get("template_sid"))
+    return templates
 
 
 @frappe.whitelist()

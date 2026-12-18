@@ -15,10 +15,11 @@ except ImportError:  # pragma: no cover - plain python
 	class _ValidationError(Exception):
 		pass
 
+	frappe._ = lambda value: value
 	frappe.ValidationError = _ValidationError
 	frappe.generate_hash = lambda length=10: "h" * length
 	frappe.log_error = lambda **kwargs: None
-	frappe.utils = types.SimpleNamespace(now=lambda: "2026-11-28 10:00:00", now_datetime=lambda: None)
+	frappe.utils = types.SimpleNamespace(get_fullname=lambda user: user, now=lambda: "2026-11-28 10:00:00", now_datetime=lambda: None)
 	frappe.get_all = lambda *a, **k: []
 	_password_module = types.ModuleType("frappe.utils.password")
 	_password_module.get_decrypted_password = lambda *a, **k: ""
@@ -148,6 +149,44 @@ CRM_CONFIG = P.ProviderConfig(
 class TestKaitenCRMAdapter(unittest.TestCase):
 	def adapter(self):
 		return P.get_adapter("Kaiten CRM")
+
+	def test_invalid_header_urls_are_rejected(self):
+		from whatsapp_chat import chat_media
+
+		with mock.patch.object(chat_media, "frappe") as site:
+			site.throw.side_effect = ValueError
+			for url in ("http://erp.example/header.jpg", "https://erp.example/private/files/header.jpg",
+						"https://erp.example/{{missing}}.jpg"):
+				with self.subTest(url=url), self.assertRaises(ValueError):
+					chat_media.kaiten_header_media({}, url, None)
+
+	def test_manual_header_is_sent_even_without_a_body_placeholder(self):
+		from whatsapp_chat import api
+
+		lead = mock.Mock(mobile_no="919876543210")
+		lead.get.return_value = "Company"
+		saved = "https://erp.example/files/header.jpg"
+		override = "https://cdn.example/header.jpg?size=2"
+		for body, supplied, url, expected in [
+			("Hi {{name}}", {"name": "A"}, "/files/header.jpg", {"name": "A", "media": saved}),
+			("Hi {{1}}", {"1": "A", "media": override}, saved, {"1": "A", "media": override}),
+			("Hi", {}, saved, {"media": saved}),
+			("Hi", {"media": "12345"}, "", {"media": "12345"}),
+			("Hi", {}, "", {}),
+		]:
+			doc = template(body=body, template_sid="k_123", media_url=url)
+			with self.subTest(expected=expected), mock.patch.object(api, "frappe") as site, \
+					mock.patch.object(api, "_require_whatsapp_chat_access"), \
+					mock.patch.object(api, "_ensure_lead_scope_access"), \
+					mock.patch.object(api, "resolve_provider", return_value=CRM_CONFIG), \
+					mock.patch.object(dispatch_module, "resolve_provider", return_value=CRM_CONFIG), \
+					mock.patch.object(base_module.requests, "post", return_value=FakeResponse(200, {"sid": "w1"})) as post:
+				site.get_doc.side_effect = [lead, doc]
+				site.utils.get_url.return_value = "https://erp.example"
+				api.send_template("Lead", "Greeting", json.dumps(supplied))
+				self.assertEqual(post.call_args.kwargs["json"]["variables"], expected)
+				if expected.get("media", "").startswith("https://"):
+					self.assertEqual(lead.append.call_args.args[1]["attachment"], expected["media"])
 
 	def test_template_request_has_names_and_headers(self):
 		with mock.patch.object(base_module.requests, "post", return_value=FakeResponse(200, {"sid": "wamid.1", "from": "+9199"})) as post:

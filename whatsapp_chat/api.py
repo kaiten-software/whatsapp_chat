@@ -7,6 +7,7 @@ import frappe
 from bs4 import BeautifulSoup
 from frappe import _
 
+from whatsapp_chat.chat_media import kaiten_header_media
 from whatsapp_chat.providers import (
     ProviderError,
     TemplateVariableError,
@@ -576,17 +577,21 @@ def send_template(lead, template_name, variables=None):
         vars_dict = json.loads(variables) if isinstance(variables, str) else variables
 
     chat_vars = _chat_template_variables(template, vars_dict)
-    image_value = str(chat_vars.get("image") or template.get("media_url") or "").strip()
-    image_name = _normalize_media_filename(image_value)
     if chat_vars.get("image"):
         chat_vars["image"] = _normalize_media_url(chat_vars["image"]) or chat_vars["image"]
 
-    # Same call whichever provider is selected for this lead's company.
+    rendered_media_url = _render_template_body(template.get("media_url") or "", chat_vars).strip()
+    normalized_media_url = _normalize_media_url(rendered_media_url)
     company = lead_doc.get("company")
     sent_by_name = frappe.utils.get_fullname(frappe.session.user)
     try:
         adapter = get_adapter(resolve_provider(company).provider_type)
         if adapter.template_id(template):
+            if adapter.provider_type == "Kaiten CRM":
+                media = kaiten_header_media(vars_dict, normalized_media_url, chat_vars.get("image"))
+                if media:
+                    chat_vars["media"] = media
+                    normalized_media_url = media if media.lower().startswith("https://") else ""
             sent_msg = provider_send_template(
                 to=mobile_no,
                 template=template,
@@ -610,10 +615,7 @@ def send_template(lead, template_name, variables=None):
 
     # Prepare what appears in chat log
     rendered_text = _render_template_body(template.body or template.template_name, chat_vars)
-    rendered_media_url = _render_template_body(template.get("media_url") or "", chat_vars).strip()
-    normalized_media_url = _normalize_media_url(rendered_media_url)
-    extracted_media_url = _extract_media_url(rendered_text)
-    attachment_url = normalized_media_url or extracted_media_url or (_build_public_file_url(image_name) if image_name else "")
+    attachment_url = normalized_media_url or _extract_media_url(rendered_text) or chat_vars.get("image", "")
 
     # Keep caption clean if URL placeholder is embedded in body
     message_for_log = (rendered_text or template.template_name or "").strip()
@@ -663,11 +665,15 @@ def get_templates():
     """Get all WhatsApp templates for the template picker."""
     _require_whatsapp_chat_access()
 
-    return frappe.get_all(
+    templates = frappe.get_all(
         "WhatsApp Template",
         fields=["name", "template_name", "template_sid", "body", "variables", "language", "media_url"],
         order_by="template_name asc",
     )
+    provider = frappe.db.get_value("WhatsApp Provider", {"enabled": 1}, "provider_type")
+    for template in templates:
+        template["kaiten_header"] = provider in ("Kaiten CRM", "Webhook") and bool(template.get("template_sid"))
+    return templates
 
 
 @frappe.whitelist()

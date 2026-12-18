@@ -36,7 +36,7 @@
    "label": "Language"
   },
   {
-   "description": "Per-template media URL (image/video/file) used in chat rendering.",
+   "description": "Shown in chat and sent as media for manual Kaiten CRM templates. For image headers, use a public HTTPS image URL.",
    "fieldname": "media_url",
    "fieldtype": "Data",
    "in_list_view": 1,

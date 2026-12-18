@@ -1347,6 +1347,13 @@ class WhatsAppChat {
                             read_only: 1,
                         },
                         {
+                            fieldname: "header_media",
+                            fieldtype: "Data",
+                            label: "Header image URL",
+                            description: "For image headers, enter a public HTTPS URL. Leave blank to use the template’s Media URL.",
+                            hidden: 1,
+                        },
+                        {
                             fieldname: "variables_section",
                             fieldtype: "Section Break",
                             label: "Variables",
@@ -1365,6 +1372,14 @@ class WhatsAppChat {
                         if (!selected) return;
 
                         const vars = this._collect_template_variables(d);
+                        const header = values.header_media?.trim();
+                        if (selected.kaiten_header && header && !d._variable_names.includes("media")) {
+                            if (!/^https:\/\/[^/\s]+/i.test(header)) {
+                                frappe.msgprint("Enter a public HTTPS URL for the header image.");
+                                return;
+                            }
+                            vars.media = header;
+                        }
                         const missing = (d._variable_names || []).filter(
                             (name) => !(vars[name] || "").trim()
                         );
@@ -1421,6 +1436,8 @@ class WhatsAppChat {
                     const val = d.get_value("template");
                     const t = templates.find((item) => item.template_name === val);
                     const names = t ? this._template_variable_names(t.body) : [];
+                    d.set_value("header_media", "");
+                    d.set_df_property("header_media", "hidden", !t?.kaiten_header || names.includes("media"));
                     d._variable_names = names;
                     this._render_template_variable_fields(d, names, {
                         name: customer_name,

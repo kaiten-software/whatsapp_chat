@@ -2996,7 +2996,7 @@
     "columns": 0,
     "default": null,
     "depends_on": null,
-    "description": "Per-template media URL (image/video/file) used in chat rendering.",
+    "description": "Shown in chat and sent as media for manual Kaiten CRM templates. For image headers, use a public HTTPS image URL.",
     "documentation_url": null,
     "fetch_from": null,
     "fetch_if_empty": 0,
